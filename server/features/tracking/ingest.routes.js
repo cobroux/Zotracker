@@ -5,12 +5,10 @@ const express = require('express');
 const sec = require('../../core/security');
 const { addPosition, parseTime } = require('./tracker');
 const { toNum } = require('../../core/http');
-const { store, secrets, state, activeRace } = require('../../core/context');
+const { spaces } = require('../../core/context');
 const { broadcastPositions } = require('../../core/hub');
 const { checkAlerts, triggerSos } = require('../alerts/notify');
 const { snapshotRecap } = require('../recap/recap');
-
-const { safeEqual } = sec;
 
 const FIX_SAVE_EVERY = 30_000; // ms : l'horodatage de dernière réception n'est réécrit sur disque qu'à ce rythme
 
@@ -20,19 +18,20 @@ const isValidFix = (p) => !!p && typeof p === 'object' && Number.isFinite(toNum(
  * Mémorise l'heure de la dernière position valide d'un vrai appareil (jamais la position elle-même),
  * pour que l'admin puisse tester l'envoi avant la course. La simulation passe par addPosition.
  */
-function noteDeviceFix(race, now = Date.now()) {
+function noteDeviceFix(space, race, now = Date.now()) {
+  const { state } = space;
   const stale = (t) => !t || now - t > FIX_SAVE_EVERY;
   const trackRace = race && !race.session.simulated;
   if (!stale(state.lastDeviceFixAt) && !(trackRace && stale(race.lastDeviceFixAt))) return;
   state.lastDeviceFixAt = now;
   if (trackRace) race.lastDeviceFixAt = now;
-  store.save();
+  space.save();
 }
 
-/** Ajoute des positions à la course en ligne et les diffuse. */
-function ingest(points) {
-  const race = activeRace();
-  if (points.some(isValidFix)) noteDeviceFix(race);
+/** Ajoute des positions à la course en ligne de ce coureur et les diffuse. */
+function ingest(space, points) {
+  const race = space.activeRace();
+  if (points.some(isValidFix)) noteDeviceFix(space, race);
   if (!race) return { received: points.length, added: 0, status: 'no_race' };
   // pendant une simulation, les vraies positions sont ignorées (le SOS, lui, passe toujours)
   if (race.session.simulated) return { received: points.length, added: 0, status: 'simulation' };
@@ -49,9 +48,9 @@ function ingest(points) {
   }
   if (added.length) {
     if (!wasFinished && race.session.status === 'finished') snapshotRecap(race);
-    store.save();
-    broadcastPositions(race, added, prevLast, wasFinished);
-    checkAlerts();
+    space.save();
+    broadcastPositions(space, race, added, prevLast, wasFinished);
+    checkAlerts(space);
   }
   return { received: points.length, added: added.length, status: race.session.status };
 }
@@ -73,13 +72,14 @@ ingestRouter.all('/api/ingest', ingestLimiter, (req, res) => {
   // Overland transmet son « Access Token » en en-tête Authorization: Bearer
   const bearer = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '');
   const key = q.key || q.id || q.device_id || (bearer && bearer[1]);
-  if (!safeEqual(key || '', secrets.trackerKey)) return res.status(401).json({ error: 'Clé invalide' });
+  const space = spaces.byTrackerKey(key);
+  if (!space) return res.status(401).json({ error: 'Clé invalide' });
 
   // Overland envoie des lots et ne vide sa file d'attente qu'à la réponse {result: 'ok'}
-  if (Array.isArray(q.locations)) return res.json({ result: 'ok', ...ingest(q.locations.map(fromOverland)) });
+  if (Array.isArray(q.locations)) return res.json({ result: 'ok', ...ingest(space, q.locations.map(fromOverland)) });
   // OwnTracks attend un tableau JSON ; seuls ses messages « location » portent une position
   if (q._type) {
-    if (q._type === 'location') ingest([{ lat: q.lat, lon: q.lon, acc: q.acc, t: q.tst, batt: q.batt }]);
+    if (q._type === 'location') ingest(space, [{ lat: q.lat, lon: q.lon, acc: q.acc, t: q.tst, batt: q.batt }]);
     return res.json([]);
   }
 
@@ -89,8 +89,8 @@ ingestRouter.all('/api/ingest', ingestLimiter, (req, res) => {
   // bouton SOS des applis GPS : « alarm=sos » dans l'URL (protocole OsmAnd) ou dans les
   // données de la position (Traccar Client récent : location.extras.alarm)
   const alarm = q.alarm || (loc && (loc.alarm || (loc.extras && loc.extras.alarm)));
-  if (String(alarm || '').toLowerCase() === 'sos') triggerSos({ lat: point.lat, lon: point.lon, acc: point.acc, source: 'appli GPS' });
-  res.json(ingest([point]));
+  if (String(alarm || '').toLowerCase() === 'sos') triggerSos(space, { lat: point.lat, lon: point.lon, acc: point.acc, source: 'appli GPS' });
+  res.json(ingest(space, [point]));
 });
 
 module.exports = { noteDeviceFix, ingest, ingestRouter };

@@ -3,7 +3,8 @@
 // Fond de carte : OSM sans clé par défaut, CARTO ou MapTiler avec clé, hôtes autorisés par la CSP.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { state } = require('../../server/core/context');
+process.env.DATA_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'zt-test-'));
+const { state } = require('../../server/core/context').spaces.owner();
 const { currentTiles, tileHosts, CARTO_KEY, MAPTILER_KEY } = require('../../server/features/tracking/tiles');
 
 test('sans clé : OpenStreetMap, secours OpenTopoMap', () => {

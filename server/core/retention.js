@@ -1,7 +1,7 @@
 'use strict';
 
 /** Conservation des données : les traces GPS et les encouragements anciens sont effacés automatiquement. */
-const { store, state, RETENTION_DAYS } = require('./context');
+const { spaces, RETENTION_DAYS } = require('./context');
 const { snapshotRecap } = require('../features/recap/recap');
 
 /** Vide les cheers (prénoms compris, y compris ceux publiés dans le fil) une fois la course ancienne. */
@@ -20,11 +20,10 @@ function purgeCheers(race, now, limit) {
  * Efface les positions GPS des courses terminées depuis plus de RETENTION_DAYS jours, et de celles
  * restées « en cours » (jamais terminées) dont la dernière position est aussi ancienne.
  */
-function purgeOldTracks(now = Date.now()) {
-  if (!RETENTION_DAYS) return;
+function purgeSpace(space, now) {
   const limit = RETENTION_DAYS * 86_400_000;
   let changed = false;
-  for (const race of state.races) {
+  for (const race of space.state.races) {
     if (purgeCheers(race, now, limit)) changed = true;
     if (!race.track.length) continue;
     const s = race.session;
@@ -37,7 +36,12 @@ function purgeOldTracks(now = Date.now()) {
       changed = true;
     }
   }
-  if (changed) store.save();
+  if (changed) space.save();
+}
+
+/** Purge tous les comptes. */
+function purgeOldTracks(now = Date.now()) {
+  if (RETENTION_DAYS) spaces.each('Rétention', (space) => purgeSpace(space, now));
 }
 
 /** Purge au démarrage, puis toutes les 6 heures. */

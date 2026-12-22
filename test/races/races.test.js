@@ -85,7 +85,7 @@ test('lastDeviceFixAt : position réelle (ingest et GPS navigateur) horodatée, 
   // jamais côté public
   const pub = JSON.stringify(await publicFetch());
   assert.ok(!pub.includes('lastDeviceFixAt'));
-  assert.ok(!JSON.stringify(require('../../server/features/tracking/public-state').publicState()).includes('lastDeviceFixAt'));
+  assert.ok(!JSON.stringify(require('../../server/features/tracking/public-state').publicState(srv.spaces.owner())).includes('lastDeviceFixAt'));
 });
 
 test('lastDeviceFixAt : sans course en ligne, la dernière réception est mémorisée sans la position', async () => {

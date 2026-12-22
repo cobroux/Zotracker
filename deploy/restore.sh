@@ -37,6 +37,6 @@ read -r -p "Remplacer les données actuelles par cette sauvegarde ? (oui/non) " 
 docker compose stop app
 # restauration avec l'utilisateur de l'application (propriétaire des données), sans privilèges
 docker compose run --rm --no-deps -T --user 1000:1000 --entrypoint sh app \
-  -c 'rm -f /app/data/* && tar xzf - -C /app/data --no-same-owner && chmod 600 /app/data/*' < "$TMP"
+  -c 'rm -rf /app/data/* && tar xzf - -C /app/data --no-same-owner && chmod -R u=rwX,go= /app/data' < "$TMP"
 docker compose up -d app
 echo "==> Restauration terminée"

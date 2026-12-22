@@ -49,7 +49,7 @@ test('activation, connexion en deux étapes, anti-rejeu et codes de secours', as
   const renewed = (enableRes.headers.get('set-cookie') || '').split(';')[0];
   assert.strictEqual((await config(renewed)).status, 200, 'l’admin qui active reste connecté');
   assert.strictEqual(enabled.recoveryCodes.length, 8);
-  assert.doesNotMatch(fs.readFileSync(path.join(process.env.DATA_DIR, 'secrets.json'), 'utf8'), new RegExp(enabled.recoveryCodes[0]), 'codes de secours stockés hachés');
+  assert.doesNotMatch(fs.readFileSync(path.join(process.env.DATA_DIR, 'accounts.json'), 'utf8'), new RegExp(enabled.recoveryCodes[0]), 'codes de secours stockés hachés');
 
   // mot de passe seul : refusé, le code est demandé
   const step1 = await login({ password: process.env.ADMIN_PASSWORD });

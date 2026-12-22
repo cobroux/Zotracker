@@ -5,7 +5,7 @@ const express = require('express');
 const sec = require('../../core/security');
 const totp = require('./totp');
 const { asyncHandler } = require('../../core/http');
-const { secrets, state } = require('../../core/context');
+const { spaces } = require('../../core/context');
 const { checkSecondFactor, renewSession } = require('../../core/auth');
 const { adminConfig } = require('../admin/admin-config');
 
@@ -52,6 +52,8 @@ function loginOrigin(req, res, next) {
 }
 
 router.post('/api/login', loginOrigin, loginLimiter, asyncHandler(async (req, res) => {
+  const space = spaces.owner(); // mot de passe seul : le propriétaire, jusqu'à la connexion par e-mail (lot 3)
+  const { secrets } = space;
   const ipk = sec.ipKey(req.ip);
   const entry = failedLogins.get(ipk);
   const fails = entry && Date.now() - entry.last <= LOGIN_WINDOW ? entry.count : 0;
@@ -82,14 +84,14 @@ router.post('/api/login', loginOrigin, loginLimiter, asyncHandler(async (req, re
   if (secrets.totp && secrets.totp.enabled) {
     const code = String((req.body && req.body.code) || '').trim();
     if (!code) return res.status(401).json({ error: 'Saisis le code de ton appli d’authentification.', need2fa: true });
-    if (!checkSecondFactor(code)) {
+    if (!checkSecondFactor(space, code)) {
       fail();
       console.warn(`${new Date().toISOString()} code de double authentification invalide depuis ${req.ip}`);
       return res.status(401).json({ error: 'Code incorrect ou déjà utilisé.', need2fa: true });
     }
   }
   failedLogins.delete(ipk);
-  res.set('Set-Cookie', sec.sessionCookie(req, sec.signSession(secrets.tokenSecret, secrets.sessionVersion), sec.SESSION_TTL));
+  renewSession(req, res, space);
   res.json({ ok: true });
 }));
 
@@ -103,59 +105,63 @@ router.post('/api/logout', loginOrigin, (req, res) => {
 const adminRouter = express.Router();
 
 adminRouter.put('/password', asyncHandler(async (req, res) => {
+  const { secrets } = req.space;
   if (secrets.passwordFromEnv) return res.status(409).json({ error: 'Le mot de passe est défini par la variable ADMIN_PASSWORD du serveur.' });
   const { current, next } = req.body || {};
   if (!(await sec.verifyPasswordAsync(String(current || ''), secrets.passwordHash))) return res.status(403).json({ error: 'Mot de passe actuel incorrect.' });
   if (typeof next !== 'string' || next.length < 12) return res.status(400).json({ error: 'Le nouveau mot de passe doit faire au moins 12 caractères.' });
   // nouveau mot de passe + déconnexion de toutes les autres sessions
-  secrets.update({ adminPasswordHash: sec.hashPassword(next), sessionVersion: secrets.sessionVersion + 1 });
-  renewSession(req, res);
+  secrets.update({ passwordHash: sec.hashPassword(next), sessionVersion: secrets.sessionVersion + 1 });
+  renewSession(req, res, req.space);
   res.json({ ok: true });
 }));
 
 // ---- double authentification
-let pendingTotp = null; // secret en cours d'activation (non encore confirmé)
-
 adminRouter.post('/2fa/setup', (req, res) => {
+  const { secrets, state } = req.space;
   if (secrets.totp && secrets.totp.enabled) return res.status(409).json({ error: 'La double authentification est déjà active.' });
   const secret = totp.generateSecret();
-  pendingTotp = { secret, expires: Date.now() + 10 * 60_000 };
+  req.space.pendingTotp = { secret, expires: Date.now() + 10 * 60_000 };
   const url = totp.otpauthUrl(secret, state.runner.name || 'admin');
   res.json({ secret: secret.replace(/(.{4})/g, '$1 ').trim(), qr: totp.qrDataUrl(url) });
 });
 
 adminRouter.post('/2fa/enable', (req, res) => {
-  if (!pendingTotp || pendingTotp.expires < Date.now()) return res.status(409).json({ error: 'Configuration expirée, recommence.' });
-  const step = totp.verifyTotp(pendingTotp.secret, (req.body || {}).code);
+  const { secrets } = req.space;
+  if (!req.space.pendingTotp || req.space.pendingTotp.expires < Date.now()) return res.status(409).json({ error: 'Configuration expirée, recommence.' });
+  const step = totp.verifyTotp(req.space.pendingTotp.secret, (req.body || {}).code);
   if (!step) return res.status(400).json({ error: 'Code incorrect : vérifie l’heure de ton téléphone et réessaie.' });
   const codes = totp.generateRecoveryCodes();
   // les autres sessions (ouvertes sans 2FA) sont déconnectées ; la session courante reste valide
-  secrets.update({ totp: { secret: pendingTotp.secret, enabled: true, lastStep: step, recovery: codes.map(totp.hashRecovery) }, sessionVersion: secrets.sessionVersion + 1 });
-  renewSession(req, res);
-  pendingTotp = null;
-  res.json({ ...adminConfig(), recoveryCodes: codes });
+  secrets.update({ totp: { secret: req.space.pendingTotp.secret, enabled: true, lastStep: step, recovery: codes.map(totp.hashRecovery) }, sessionVersion: secrets.sessionVersion + 1 });
+  renewSession(req, res, req.space);
+  req.space.pendingTotp = null;
+  res.json({ ...adminConfig(req.space), recoveryCodes: codes });
 });
 
 adminRouter.post('/2fa/disable', asyncHandler(async (req, res) => {
-  if (!secrets.totp || !secrets.totp.enabled) return res.json(adminConfig());
+  const { secrets } = req.space;
+  if (!secrets.totp || !secrets.totp.enabled) return res.json(adminConfig(req.space));
   const { password, code } = req.body || {};
   if (!(await sec.verifyPasswordAsync(String(password || ''), secrets.passwordHash))) return res.status(403).json({ error: 'Mot de passe incorrect.' });
-  if (!checkSecondFactor(String(code || ''))) return res.status(403).json({ error: 'Code incorrect.' });
+  if (!checkSecondFactor(req.space, String(code || ''))) return res.status(403).json({ error: 'Code incorrect.' });
   secrets.update({ totp: null, sessionVersion: secrets.sessionVersion + 1 });
-  renewSession(req, res);
-  res.json(adminConfig());
+  renewSession(req, res, req.space);
+  res.json(adminConfig(req.space));
 }));
 
 adminRouter.post('/2fa/recovery', (req, res) => {
+  const { secrets } = req.space;
   const { code } = req.body || {};
   if (!secrets.totp || !secrets.totp.enabled) return res.status(409).json({ error: 'Double authentification inactive.' });
-  if (!checkSecondFactor(String(code || ''))) return res.status(403).json({ error: 'Code incorrect.' });
+  if (!checkSecondFactor(req.space, String(code || ''))) return res.status(403).json({ error: 'Code incorrect.' });
   const codes = totp.generateRecoveryCodes();
   secrets.update({ totp: { ...secrets.totp, recovery: codes.map(totp.hashRecovery) } });
-  res.json({ ...adminConfig(), recoveryCodes: codes });
+  res.json({ ...adminConfig(req.space), recoveryCodes: codes });
 });
 
 adminRouter.post('/logout-all', (req, res) => {
+  const { secrets } = req.space;
   secrets.update({ sessionVersion: secrets.sessionVersion + 1 });
   res.set('Set-Cookie', sec.sessionCookie(req, '', 0));
   res.json({ ok: true });

@@ -9,7 +9,7 @@ const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zt-ret-'));
 const { newRace, migrate } = require('../../server/core/store');
-const { state } = require('../../server/core/context');
+const { state } = require('../../server/core/context').spaces.owner();
 const { purgeOldTracks } = require('../../server/core/retention');
 
 const DAY = 86_400_000;

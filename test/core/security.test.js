@@ -10,7 +10,7 @@ const path = require('path');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zt-sec-'));
 process.env.ADMIN_PASSWORD = 'mot-de-passe-de-test';
 delete process.env.TRUST_PROXY; // défaut testé
-const { start, state, app } = require('../../server/index');
+const { start, state, spaces, app } = require('../../server/index');
 const gpxLib = require('../../server/features/races/gpx');
 const sec = require('../../server/core/security');
 
@@ -164,7 +164,8 @@ test('clé du traceur et page SOS : mauvaise clé refusée, clé régénérable'
 });
 
 test('fichiers de données lisibles uniquement par l’application', () => {
-  for (const f of ['secrets.json']) {
+  const userDir = path.join('users', spaces.owner().id);
+  for (const f of ['secrets.json', 'accounts.json', path.join(userDir, 'secrets.json')]) {
     const mode = fs.statSync(path.join(process.env.DATA_DIR, f)).mode & 0o777;
     assert.strictEqual(mode, 0o600, f);
   }

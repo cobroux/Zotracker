@@ -131,69 +131,75 @@ class Store {
     writeJson(this.file, this.state, '.sync.tmp');
   }
 
-  /**
-   * Secrets : variables d'environnement prioritaires, sinon générés une fois et conservés dans
-   * secrets.json (permissions 600). Le mot de passe admin n'est jamais stocké en clair (scrypt).
-   */
+  /** Secrets rangés à côté de l'état (voir loadSecrets). */
   secrets() {
-    const file = path.join(this.dir, 'secrets.json');
-    const saved = readJson(file) || {};
-    const s = { ...saved };
-    let generatedPassword = null;
-    const envPassword = process.env.ADMIN_PASSWORD;
-    // vide = non défini (docker-compose transmet « ADMIN_PASSWORD: ${ADMIN_PASSWORD:-} »)
-    if (envPassword && envPassword.length < 12) {
-      throw new Error(`ADMIN_PASSWORD est trop court (${envPassword.length} caractères) : il en faut au moins 12. Choisis un mot de passe plus long avant de redémarrer.`);
-    }
-    // secrets imposés par l'environnement : longueur minimale (vide = non défini, valeur générée)
-    for (const [name, min] of [['TRACKER_KEY', 24], ['TOKEN_SECRET', 32]]) {
-      const v = process.env[name];
-      if (v && v.length < min) {
-        throw new Error(`${name} est trop court (${v.length} caractères) : il en faut au moins ${min}. Choisis une valeur aléatoire plus longue (ex. « openssl rand -hex ${min / 2} ») ou laisse-la vide pour qu'elle soit générée.`);
-      }
-    }
-
-    if (!s.adminPasswordHash) {
-      if (s.adminPassword) s.adminPasswordHash = hashPassword(s.adminPassword); // ancien format en clair
-      else if (!process.env.ADMIN_PASSWORD) {
-        generatedPassword = randomKey(12);
-        s.adminPasswordHash = hashPassword(generatedPassword);
-      }
-    }
-    delete s.adminPassword;
-    s.trackerKey = s.trackerKey || randomKey(18);
-    // clé de la page SOS, distincte de celle des applis GPS (générée aussi pour les installations existantes)
-    s.sosKey = s.sosKey || randomKey(18);
-    s.tokenSecret = s.tokenSecret || crypto.randomBytes(32).toString('hex');
-    s.sessionVersion = s.sessionVersion || 1;
-    s.vapid = s.vapid || require('web-push').generateVAPIDKeys();
-    if (JSON.stringify(s) !== JSON.stringify(saved)) writeJson(file, s);
-
-    const env = process.env;
-    const secrets = {
-      passwordFromEnv: !!env.ADMIN_PASSWORD,
-      passwordHash: env.ADMIN_PASSWORD ? hashPassword(env.ADMIN_PASSWORD) : s.adminPasswordHash,
-      trackerKey: env.TRACKER_KEY || s.trackerKey,
-      trackerKeyFromEnv: !!env.TRACKER_KEY,
-      sosKey: s.sosKey,
-      tokenSecret: env.TOKEN_SECRET || s.tokenSecret,
-      sessionVersion: s.sessionVersion,
-      vapid: env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY } : s.vapid,
-      generatedPassword,
-      // double authentification : { secret, enabled, lastStep, recovery: [hachages] } ou null
-      totp: s.totp || null,
-      /** Met à jour des secrets persistés (mot de passe, clés traceur et SOS, version de session, 2FA). */
-      update(changes) {
-        if ('totp' in changes) { s.totp = changes.totp; this.totp = changes.totp; }
-        if (changes.adminPasswordHash) { s.adminPasswordHash = changes.adminPasswordHash; this.passwordHash = changes.adminPasswordHash; }
-        if (changes.trackerKey) { s.trackerKey = changes.trackerKey; this.trackerKey = changes.trackerKey; }
-        if (changes.sosKey) { s.sosKey = changes.sosKey; this.sosKey = changes.sosKey; }
-        if (changes.sessionVersion) { s.sessionVersion = changes.sessionVersion; this.sessionVersion = changes.sessionVersion; }
-        writeJson(file, s);
-      },
-    };
-    return secrets;
+    return loadSecrets(this.dir);
   }
+}
+
+/**
+ * Secrets : variables d'environnement prioritaires, sinon générés une fois et conservés dans
+ * secrets.json (permissions 600). Le mot de passe admin n'est jamais stocké en clair (scrypt).
+ */
+function loadSecrets(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, 'secrets.json');
+  const saved = readJson(file) || {};
+  const s = { ...saved };
+  let generatedPassword = null;
+  const envPassword = process.env.ADMIN_PASSWORD;
+  // vide = non défini (docker-compose transmet « ADMIN_PASSWORD: ${ADMIN_PASSWORD:-} »)
+  if (envPassword && envPassword.length < 12) {
+    throw new Error(`ADMIN_PASSWORD est trop court (${envPassword.length} caractères) : il en faut au moins 12. Choisis un mot de passe plus long avant de redémarrer.`);
+  }
+  // secrets imposés par l'environnement : longueur minimale (vide = non défini, valeur générée)
+  for (const [name, min] of [['TRACKER_KEY', 24], ['TOKEN_SECRET', 32]]) {
+    const v = process.env[name];
+    if (v && v.length < min) {
+      throw new Error(`${name} est trop court (${v.length} caractères) : il en faut au moins ${min}. Choisis une valeur aléatoire plus longue (ex. « openssl rand -hex ${min / 2} ») ou laisse-la vide pour qu'elle soit générée.`);
+    }
+  }
+
+  if (!s.adminPasswordHash) {
+    if (s.adminPassword) s.adminPasswordHash = hashPassword(s.adminPassword); // ancien format en clair
+    else if (!process.env.ADMIN_PASSWORD) {
+      generatedPassword = randomKey(12);
+      s.adminPasswordHash = hashPassword(generatedPassword);
+    }
+  }
+  delete s.adminPassword;
+  s.trackerKey = s.trackerKey || randomKey(18);
+  // clé de la page SOS, distincte de celle des applis GPS (générée aussi pour les installations existantes)
+  s.sosKey = s.sosKey || randomKey(18);
+  s.tokenSecret = s.tokenSecret || crypto.randomBytes(32).toString('hex');
+  s.sessionVersion = s.sessionVersion || 1;
+  s.vapid = s.vapid || require('web-push').generateVAPIDKeys();
+  if (JSON.stringify(s) !== JSON.stringify(saved)) writeJson(file, s);
+
+  const env = process.env;
+  const secrets = {
+    passwordFromEnv: !!env.ADMIN_PASSWORD,
+    passwordHash: env.ADMIN_PASSWORD ? hashPassword(env.ADMIN_PASSWORD) : s.adminPasswordHash,
+    trackerKey: env.TRACKER_KEY || s.trackerKey,
+    trackerKeyFromEnv: !!env.TRACKER_KEY,
+    sosKey: s.sosKey,
+    tokenSecret: env.TOKEN_SECRET || s.tokenSecret,
+    sessionVersion: s.sessionVersion,
+    vapid: env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY } : s.vapid,
+    generatedPassword,
+    // double authentification : { secret, enabled, lastStep, recovery: [hachages] } ou null
+    totp: s.totp || null,
+    /** Met à jour des secrets persistés (mot de passe, clés traceur et SOS, version de session, 2FA). */
+    update(changes) {
+      if ('totp' in changes) { s.totp = changes.totp; this.totp = changes.totp; }
+      if (changes.adminPasswordHash) { s.adminPasswordHash = changes.adminPasswordHash; this.passwordHash = changes.adminPasswordHash; }
+      if (changes.trackerKey) { s.trackerKey = changes.trackerKey; this.trackerKey = changes.trackerKey; }
+      if (changes.sosKey) { s.sosKey = changes.sosKey; this.sosKey = changes.sosKey; }
+      if (changes.sessionVersion) { s.sessionVersion = changes.sessionVersion; this.sessionVersion = changes.sessionVersion; }
+      writeJson(file, s);
+    },
+  };
+  return secrets;
 }
 
 function readJson(file) {
@@ -208,7 +214,8 @@ function readJson(file) {
     return JSON.parse(text);
   } catch (e) {
     // ne jamais repartir de zéro (et écraser courses, traces ou 2FA) sur un fichier abîmé
-    throw new Error(`${file} est illisible (${e.message}). Corrige-le ou restaure une sauvegarde avant de redémarrer.`, { cause: e });
+    // sans e.message : il cite le contenu (e-mail, prénom), qui finirait dans les journaux
+    throw new Error(`${file} est illisible (JSON invalide). Corrige-le ou restaure une sauvegarde avant de redémarrer.`, { cause: e });
   }
 }
 
@@ -238,4 +245,4 @@ async function writeJsonAsync(file, data) {
   await fs.promises.chmod(file, 0o600);
 }
 
-module.exports = { Store, defaultState, defaultSession, newRace, migrate };
+module.exports = { Store, readJson, writeJson, loadSecrets, defaultState, defaultSession, newRace, migrate };

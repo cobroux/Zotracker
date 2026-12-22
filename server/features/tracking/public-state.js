@@ -3,20 +3,20 @@
 /** Ce que voient les supporters : profil, course en ligne, trace (domicile masqué). */
 const { defaultSession } = require('../../core/store');
 const { haversine } = require('../../core/geo');
-const { state, activeRace, TRACK_MASK_M } = require('../../core/context');
+const { TRACK_MASK_M } = require('../../core/context');
 const { recapMode } = require('../recap/recap.routes');
 const { cutoffReport } = require('../races/cutoffs');
 
 const compactPoint = (p) => [p.lat, p.lon, p.t, p.along];
 
 /** Barrières avec marge calculée côté serveur (le front ne fait que formater). Absent sans barrière. */
-function cutoffsInfo(r) {
-  const thresholdMin = state.safetySettings.cutoffMarginMinutes;
+function cutoffsInfo(space, r) {
+  const thresholdMin = space.state.safetySettings.cutoffMarginMinutes;
   const list = cutoffReport(r, { thresholdMin }).map(({ id, dist, cutoffMin, cutoffAt, marginMs, status, estimated }) => ({ id, dist, cutoffMin, cutoffAt, marginMs, status, estimated }));
   return list.length ? { cutoffs: list } : {};
 }
 
-const raceInfo = (r) => ({
+const raceInfo = (space, r) => ({
   id: r.id,
   name: r.name,
   location: r.location,
@@ -26,7 +26,7 @@ const raceInfo = (r) => ({
   description: r.description,
   aidStations: r.aidStations,
   finishCutoffMin: r.finishCutoffMin || null,
-  ...cutoffsInfo(r),
+  ...cutoffsInfo(space, r),
 });
 
 /** Session sans les détails internes (batterie, horodatages techniques) : minimisation des données. */
@@ -49,18 +49,18 @@ function publicTrack(race) {
 }
 
 /** Ce que voit la page publique : le profil + la course actuellement en ligne (raw : trace complète, admin). */
-function publicState({ raw = false } = {}) {
-  const race = activeRace();
+function publicState(space, { raw = false } = {}) {
+  const race = space.activeRace();
   return {
-    runner: state.runner,
-    race: race ? raceInfo(race) : null,
+    runner: space.state.runner,
+    race: race ? raceInfo(space, race) : null,
     course: race ? race.course : null,
     session: race ? publicSession(race.session) : defaultSession(),
     track: race ? (raw ? race.track : publicTrack(race)).map(compactPoint) : [],
     messages: race ? race.messages : [],
     alerts: race ? race.alerts.slice(0, 50) : [],
     cheersEnabled: !!(race && race.cheersCfg && race.cheersCfg.enabled), // la boîte elle-même n'est jamais publique
-    recapEnabled: !!race && recapMode(race) !== 'off', // le bouton « Voir le récap » ; le mode lui-même reste privé
+    recapEnabled: !!race && recapMode(space, race) !== 'off', // le bouton « Voir le récap » ; le mode lui-même reste privé
     serverTime: Date.now(),
   };
 }

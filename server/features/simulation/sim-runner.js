@@ -5,15 +5,15 @@ const { defaultSession } = require('../../core/store');
 const { addPosition } = require('../tracking/tracker');
 const simulator = require('./simulator');
 const alerts = require('../alerts/alerts');
-const { store, state, alertSettings, activeRace } = require('../../core/context');
 const { broadcastFull, broadcastAdmin, broadcastPositions } = require('../../core/hub');
 const { checkAlerts } = require('../alerts/notify');
 
-let sim = null; // { raceId, timer, notify, ...état du coureur virtuel }
+// space.sim : { raceId, timer, notify, ...état du coureur virtuel }, null à l'arrêt
 const SIM_TICK = 3000;
 
-function simStatus() {
-  const race = activeRace();
+function simStatus(space) {
+  const { sim } = space;
+  const race = space.activeRace();
   const leftover = !!(race && race.session.simulated && !(sim && sim.raceId === race.id));
   if (!sim) return { active: false, leftover };
   return {
@@ -28,20 +28,31 @@ function simStatus() {
   };
 }
 
-const isSimRunning = () => !!sim;
+const isSimRunning = (space) => !!space.sim;
 
-function stopSim() {
-  if (!sim) return;
-  clearInterval(sim.timer);
-  sim = null;
-  broadcastAdmin('sim', simStatus());
+function stopSim(space) {
+  if (!space.sim) return;
+  clearInterval(space.sim.timer);
+  space.sim = null;
+  broadcastAdmin(space, 'sim', simStatus(space));
 }
 
-function simTick() {
-  const race = activeRace();
+/** Une erreur dans la simulation d'un coureur l'arrête, sans faire tomber le serveur des autres. */
+function simTick(space) {
+  try {
+    advance(space);
+  } catch (err) {
+    console.error(`Simulation arrêtée (compte ${space.id}) : ${err.message}`);
+    stopSim(space);
+  }
+}
+
+function advance(space) {
+  const { sim } = space;
+  const race = space.activeRace();
   // course changée, session relancée ou terminée : la simulation s'arrête d'elle-même
   if (!sim || !race || race.id !== sim.raceId || !race.session.simulated || race.session.status !== 'running' || !race.course) {
-    stopSim();
+    stopSim(space);
     return;
   }
   const p = simulator.step(sim, race.course);
@@ -57,39 +68,41 @@ function simTick() {
   const prevLast = race.track[race.track.length - 1];
   const r = p ? addPosition(race, p) : null;
   const added = r && !r.ignored ? [r] : [];
-  store.save();
+  space.save();
   // tout l'historique a changé d'heure : on renvoie l'état complet ; sinon, comme une vraie position
-  if (shift) broadcastFull();
-  else if (added.length) broadcastPositions(race, added, prevLast, false);
-  checkAlerts();
-  broadcastAdmin('sim', simStatus());
+  if (shift) broadcastFull(space);
+  else if (added.length) broadcastPositions(space, race, added, prevLast, false);
+  checkAlerts(space);
+  broadcastAdmin(space, 'sim', simStatus(space));
 }
 
 /** Lance une simulation sur `race` (déjà validée par l'appelant) et renvoie son état. */
-function startSim(race, { pace, speed, startKm, notify }) {
-  stopSim();
+function startSim(space, race, { pace, speed, startKm, notify }) {
+  stopSim(space);
   const runner = simulator.createSim({ course: race.course, pace, speed, startKm });
   race.session = { ...defaultSession(), status: 'running', startedAt: runner.startedAt, armedAt: Date.now(), simulated: true, simNotify: notify };
   race.track = [];
   alerts.resetAlerts(race);
-  sim = { ...runner, raceId: race.id, notify };
+  const sim = { ...runner, raceId: race.id, notify };
+  space.sim = sim;
   const history = simulator.backfill(sim, race.course);
   for (const p of history) addPosition(race, p);
   // les alertes déjà « passées » dans l'historique ne sont pas rejouées
-  if (history.length) alerts.evaluate(race, state.runner, alertSettings());
-  store.save();
-  broadcastFull();
-  sim.timer = setInterval(simTick, SIM_TICK);
+  if (history.length) alerts.evaluate(race, space.state.runner, space.alertSettings());
+  space.save();
+  broadcastFull(space);
+  sim.timer = setInterval(() => simTick(space), SIM_TICK);
   sim.timer.unref();
-  simTick();
-  return simStatus();
+  simTick(space);
+  return simStatus(space);
 }
 
 /** Active ou coupe les incidents simulés (détour, arrêt, perte de signal). */
-function setSimModes(b) {
+function setSimModes(space, b) {
+  const { sim } = space;
   for (const k of ['detour', 'stopped', 'signalLost']) if (typeof b[k] === 'boolean') sim.modes[k] = b[k];
-  simTick();
-  return simStatus();
+  simTick(space);
+  return simStatus(space);
 }
 
 module.exports = { simStatus, isSimRunning, startSim, stopSim, setSimModes };

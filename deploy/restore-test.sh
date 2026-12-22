@@ -23,11 +23,19 @@ echo "Dernière sauvegarde : $LAST"
 rclone copyto "$REMOTE/$LAST" "$WORK/b.age"
 age -d -i "$KEY" -o "$WORK/b.tar.gz" "$WORK/b.age"
 tar tzf "$WORK/b.tar.gz" > "$WORK/list"
-# fichiers JSON attendus (state.json obligatoire), non vides
-grep -q 'state\.json$' "$WORK/list" || { echo "state.json absent de la sauvegarde" >&2; exit 1; }
 mkdir "$WORK/x"
 tar xzf "$WORK/b.tar.gz" -C "$WORK/x" --no-same-owner
-for f in "$WORK"/x/*.json; do
-  [ -s "$f" ] || { echo "JSON vide : $(basename "$f")" >&2; exit 1; }
-done
+fail() { echo "$1" >&2; exit 1; }
+# un dossier par compte (accounts.json), ou l'ancien format à un seul coureur (state.json)
+if [ -f "$WORK/x/accounts.json" ]; then
+  IDS="$(grep -oE '"id":"[^"]+"' "$WORK/x/accounts.json" | cut -d'"' -f4 || true)"
+  [ -n "$IDS" ] || fail "Aucun compte dans accounts.json"
+  for id in $IDS; do
+    [ -f "$WORK/x/users/$id/state.json" ] && [ -f "$WORK/x/users/$id/secrets.json" ] || fail "Compte incomplet ou absent : $id"
+  done
+elif [ ! -f "$WORK/x/state.json" ]; then
+  fail "Ni accounts.json ni state.json dans la sauvegarde"
+fi
+EMPTY="$(find "$WORK/x" -name '*.json' -size 0)"
+[ -z "$EMPTY" ] || fail "JSON vide : ${EMPTY//$WORK\/x\//}"
 echo "==> Restauration à blanc réussie ($(wc -l < "$WORK/list" | tr -d ' ') entrées)"

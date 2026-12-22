@@ -3,6 +3,7 @@
 // Alertes privées de barrière : une seule par ravito et par niveau, rien si désactivé ou sans barrière.
 const test = require('node:test');
 const assert = require('node:assert');
+process.env.DATA_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'zt-test-'));
 const { newRace } = require('../../server/core/store');
 const { evaluateSafety, normalizeSafety } = require('../../server/features/sos/safety');
 
@@ -63,5 +64,5 @@ test('aucune exposition publique des alertes de barrière', () => {
   const r = race();
   run(r, on, eta(70));
   const { raceInfo } = require('../../server/features/tracking/public-state');
-  assert.doesNotMatch(JSON.stringify(raceInfo(r)), /cut:|probablement|Marge serrée/);
+  assert.doesNotMatch(JSON.stringify(raceInfo(require('../../server/core/context').spaces.owner(), r)), /cut:|probablement|Marge serrée/);
 });

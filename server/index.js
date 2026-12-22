@@ -9,11 +9,11 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const sec = require('./core/security');
-const { store, secrets, state, TRACK_MASK_M } = require('./core/context');
+const { spaces, siteSecrets, TRACK_MASK_M } = require('./core/context');
 const { currentTiles, tileHosts } = require('./features/tracking/tiles');
-const { isAdmin, requireAdmin } = require('./core/auth');
-const { clients, adminClients, sosClients } = require('./core/hub');
+const { sessionSpace, requireAdmin } = require('./core/auth');
 const { retryUndeliveredSos, NTFY_RETRY_DELAYS } = require('./features/alerts/notify');
+const { closeStreams } = require('./core/streams');
 const { purgeOldTracks, scheduleRetention } = require('./core/retention');
 const publicRoutes = require('./features/tracking/public.routes');
 const { pageRouter, recapPageRouter } = require('./features/share/page.routes');
@@ -29,6 +29,7 @@ const adminSettings = require('./features/admin/settings.routes');
 const recapRoutes = require('./features/recap/recap.routes');
 
 const PORT = process.env.PORT || 3000;
+const { store, secrets, state } = spaces.owner();
 
 const app = express();
 app.disable('x-powered-by');
@@ -65,7 +66,7 @@ const jsonGpx = express.json({ limit: '15mb' });
 app.use((req, res, next) => {
   const isCourse = /^\/api\/admin\/races\/[^/]+\/course$/.test(req.path);
   // les gros corps ne sont lus qu'après authentification (sinon : saturation mémoire par des anonymes)
-  if ((isCourse || jsonLarge[req.path]) && !isAdmin(req)) return res.status(401).json({ error: 'Non autorisé' });
+  if ((isCourse || jsonLarge[req.path]) && !sessionSpace(req)) return res.status(401).json({ error: 'Non autorisé' });
   if (isCourse) return jsonGpx(req, res, next);
   return (jsonLarge[req.path] || jsonSmall)(req, res, next);
 });
@@ -124,25 +125,36 @@ app.use((err, req, res, next) => { // 4 arguments : Express le reconnaît comme 
 
 // ---------------------------------------------------------------- démarrage
 
+/** Écrit tous les espaces ; l'échec d'un compte n'empêche pas d'enregistrer les autres. */
+function flushAll() {
+  for (const space of spaces.all()) {
+    try {
+      space.store.flush();
+    } catch (err) {
+      console.error(`Échec de l'enregistrement du compte ${space.id} : ${err.message}`);
+    }
+  }
+}
+
 function start(port = PORT) {
   const server = app.listen(port, () => {
     const port = server.address().port;
     console.log(`Zotracker démarré sur le port ${port}`);
     console.log(`  Page publique : http://localhost:${port}/`);
     console.log(`  Admin         : http://localhost:${port}/admin`);
-    if (secrets.generatedPassword) {
-      console.log(`  Mot de passe admin généré (affiché une seule fois, change-le dans l'admin) : ${secrets.generatedPassword}`);
+    if (siteSecrets.generatedPassword) {
+      console.log(`  Mot de passe admin généré (affiché une seule fois, change-le dans l'admin) : ${siteSecrets.generatedPassword}`);
     }
-    if (!secrets.passwordFromEnv && !secrets.generatedPassword) console.log('  Mot de passe admin : celui défini dans l’admin (stocké haché).');
+    if (!secrets.passwordFromEnv && !siteSecrets.generatedPassword) console.log('  Mot de passe admin : celui défini dans l’admin (stocké haché).');
   });
   const shutdown = () => {
-    store.flush();
+    flushAll();
     server.close(() => {
-      store.flush(); // modifications arrivées pendant la fermeture des connexions
+      flushAll(); // modifications arrivées pendant la fermeture des connexions
       process.exit(0);
     });
-    for (const res of [...clients, ...adminClients, ...sosClients]) res.end();
-    setTimeout(() => { store.flush(); process.exit(0); }, 2000).unref();
+    for (const s of spaces.all()) for (const set of [s.clients, s.adminClients, s.sosClients]) closeStreams(set);
+    setTimeout(() => { flushAll(); process.exit(0); }, 2000).unref();
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
@@ -157,9 +169,11 @@ if (require.main === module) {
   if (process.argv.includes('--disable-2fa')) {
     secrets.update({ totp: null, sessionVersion: secrets.sessionVersion + 1 });
     console.log('Double authentification désactivée et sessions déconnectées. Reconnecte-toi puis réactive-la.');
+    // un serveur resté en marche garde l'ancienne liste des comptes et la réécrirait
+    console.log('L’appli doit être arrêtée pendant cette commande. Si elle ne l’était pas, arrête-la et recommence.');
     process.exit(0);
   }
   start();
 }
 
-module.exports = { app, start, store, secrets, state, purgeOldTracks, retryUndeliveredSos, NTFY_RETRY_DELAYS, TRACK_MASK_M };
+module.exports = { app, start, spaces, store, secrets, state, purgeOldTracks, retryUndeliveredSos, NTFY_RETRY_DELAYS, TRACK_MASK_M };

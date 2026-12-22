@@ -123,7 +123,7 @@ test('vie privée : aucune IP dans state.json ni dans les journaux', async () =>
     console.log = orig;
   }
   srv.store.flush();
-  const file = fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8');
+  const file = fs.readFileSync(path.join(srv.store.dir, 'state.json'), 'utf8');
   assert.ok(!/198\.51\.100|192\.0\.2\.7|2001:db8|10\.2\.\d/.test(file), 'state.json sans IP');
   assert.ok(!/198\.51\.100|192\.0\.2\.7/.test(logs.join('\n')), 'journaux sans IP');
 });

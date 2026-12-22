@@ -38,23 +38,27 @@ const randomKey = (bytes = 18) => crypto.randomBytes(bytes).toString('base64url'
 const SESSION_COOKIE = 'zt_admin';
 const SESSION_TTL = 7 * 24 * 3600 * 1000;
 
-/** Jeton = charge utile (expiration + version) signée HMAC. Changer la version déconnecte tout le monde. */
-function signSession(secret, version, now = Date.now()) {
-  const payload = Buffer.from(JSON.stringify({ exp: now + SESSION_TTL, v: version })).toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+// préfixe : la version d'avant les comptes, qui ignore `uid`, refuse ces jetons après un retour arrière
+const sessionSignature = (secret, payload) => crypto.createHmac('sha256', secret).update(`compte.${payload}`).digest('base64url');
+
+/** Jeton = charge utile (compte, expiration, version) signée HMAC. Changer la version déconnecte toutes les sessions du compte. */
+function signSession(secret, { uid, version }, now = Date.now()) {
+  const payload = Buffer.from(JSON.stringify({ exp: now + SESSION_TTL, uid, v: version })).toString('base64url');
+  const sig = sessionSignature(secret, payload);
   return `${payload}.${sig}`;
 }
 
-function verifySession(token, secret, version, now = Date.now()) {
+/** Contenu d'un jeton authentique et non expiré, sinon null. La version reste à comparer à celle du compte. */
+function readSession(token, secret, now = Date.now()) {
   const [payload, sig] = String(token || '').split('.');
-  if (!payload || !sig) return false;
-  const expected = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  if (!safeEqual(sig, expected)) return false;
+  if (!payload || !sig) return null;
+  const expected = sessionSignature(secret, payload);
+  if (!safeEqual(sig, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    return data.v === version && data.exp > now;
+    return typeof data.uid === 'string' && data.exp > now ? { uid: data.uid, version: data.v } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -226,7 +230,7 @@ module.exports = {
   SESSION_COOKIE,
   SESSION_TTL,
   signSession,
-  verifySession,
+  readSession,
   parseCookies,
   sessionCookie,
   sameOrigin,

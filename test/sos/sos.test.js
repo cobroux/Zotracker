@@ -142,7 +142,7 @@ test('ntfy indisponible : 3 essais, puis livraison mémorisée et relance pério
   assert.strictEqual(race.safety.sos.delivered, false);
   assert.strictEqual((await config(await adminCookie())).safety.sos.delivered, false, 'visible dans l’admin');
   srv.store.flush();
-  const saved = JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, 'state.json'), 'utf8'));
+  const saved = JSON.parse(fs.readFileSync(path.join(srv.store.dir, 'state.json'), 'utf8'));
   assert.strictEqual(saved.races.find((r) => r.id === race.id).safety.sos.delivered, false, 'état persisté');
 
   // la relance périodique renvoie le SOS non livré

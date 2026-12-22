@@ -2,13 +2,14 @@
 
 /** Vue d'ensemble renvoyée à l'admin après chaque modification. */
 const safety = require('../sos/safety');
-const { secrets, state, push, alertSettings, activeRace, RETENTION_DAYS, NTFY_SERVER } = require('../../core/context');
+const { RETENTION_DAYS, NTFY_SERVER } = require('../../core/context');
 const { raceInfo } = require('../tracking/public-state');
+const { siteMap } = require('../tracking/tiles');
 const { simStatus } = require('../simulation/sim-runner');
 
 /** Résumé d'une course pour l'admin (sans la trace GPS complète). */
-const adminRace = (r) => ({
-  ...raceInfo(r),
+const adminRace = (space, r) => ({
+  ...raceInfo(space, r),
   course: r.course,
   session: r.session,
   trackCount: r.track.length,
@@ -18,26 +19,33 @@ const adminRace = (r) => ({
   lastDeviceFixAt: r.lastDeviceFixAt ?? null,
 });
 
-function adminConfig() {
+/** Le fond de carte est commun au site : seul le propriétaire voit ses clés et peut le modifier. */
+const mapConfig = ({ isOwner, state: { map } }) => (isOwner
+  ? { provider: map.provider, maptilerKey: map.maptilerKey, cartoKey: map.cartoKey, fromEnv: !!process.env.TILE_URL }
+  : { provider: siteMap().provider, maptilerKey: '', cartoKey: '', fromEnv: true });
+
+function adminConfig(space) {
+  const { secrets, state, push } = space;
+  const race = space.activeRace();
   return {
     trackerKey: secrets.trackerKey,
     sosKey: secrets.sosKey,
-    alertSettings: alertSettings(),
+    alertSettings: space.alertSettings(),
     safetySettings: state.safetySettings,
     privacy: state.privacy,
     passwordFromEnv: secrets.passwordFromEnv,
-    map: { provider: state.map.provider, maptilerKey: state.map.maptilerKey, cartoKey: state.map.cartoKey, fromEnv: !!process.env.TILE_URL },
+    map: mapConfig(space),
     twoFactor: { enabled: !!(secrets.totp && secrets.totp.enabled), recoveryLeft: secrets.totp && secrets.totp.enabled ? secrets.totp.recovery.length : 0 },
     trackerKeyFromEnv: secrets.trackerKeyFromEnv,
     retentionDays: RETENTION_DAYS,
     ntfyServer: NTFY_SERVER,
-    safety: activeRace() ? safety.ensureSafety(activeRace()) : { alerts: [], sos: null },
+    safety: race ? safety.ensureSafety(race) : { alerts: [], sos: null },
     subscribers: push.count,
     runner: state.runner,
     activeRaceId: state.activeRaceId,
     lastDeviceFixAt: state.lastDeviceFixAt ?? null,
-    races: state.races.map(adminRace),
-    sim: simStatus(),
+    races: state.races.map((r) => adminRace(space, r)),
+    sim: simStatus(space),
   };
 }
 

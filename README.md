@@ -24,15 +24,17 @@ ADMIN_PASSWORD=monMotDePasse npm start
 
 Ensuite, ouvre http://localhost:3000/admin pour la configuration et http://localhost:3000 pour la page publique.
 
-Sans `ADMIN_PASSWORD`, un mot de passe est généré au premier lancement et affiché **une seule fois** dans la console. Il est stocké haché (scrypt) dans `data/secrets.json`, et tu peux le changer depuis l'admin (section 🔒 Compte & confidentialité).
+Sans `ADMIN_PASSWORD`, un mot de passe est généré au premier lancement et affiché **une seule fois** dans la console. Il est stocké haché (scrypt) dans `data/accounts.json`, et tu peux le changer depuis l'admin (section 🔒 Compte & confidentialité).
 
 | Variable | Rôle | Défaut |
 | --- | --- | --- |
 | `PORT` | Port HTTP | `3000` |
-| `ADMIN_PASSWORD` | Mot de passe de l'admin | généré |
-| `TRACKER_KEY` | Clé des applis GPS externes (24 caractères minimum, sinon refus de démarrer) | générée |
+| `ADMIN_PASSWORD` | Mot de passe du compte propriétaire | généré |
+| `OWNER_SLUG` | Nom d'adresse du compte propriétaire (3 à 30 caractères : `a-z`, `0-9`, tiret), lu seulement à la création du compte | `coureur` |
+| `OWNER_EMAIL` | E-mail du compte propriétaire, lu seulement à la création du compte | — |
+| `TRACKER_KEY` | Clé GPS du propriétaire (24 caractères minimum, sinon refus de démarrer) | générée |
 | `TOKEN_SECRET` | Secret de signature des sessions admin (32 caractères minimum, sinon refus de démarrer) | généré |
-| `DATA_DIR` | Dossier de stockage (état JSON) | `./data` |
+| `DATA_DIR` | Dossier de stockage : `accounts.json`, `secrets.json` (site) et `users/<id>/` (un dossier par coureur) | `./data` |
 | `NTFY_SERVER` | Serveur ntfy des alertes de sécurité | `https://ntfy.sh` |
 | `VAPID_SUBJECT` | Contact pour les notifications push | `mailto:zotracker@example.com` |
 | `TRACK_RETENTION_DAYS` | Positions GPS et encouragements effacés N jours après la course (0 = jamais) | `90` |
@@ -188,7 +190,8 @@ Structure :
 
 ```
 server/index.js                       application Express : en-têtes, analyse des corps, fichiers statiques, montage des routes, démarrage
-server/core/                          socle : context (état partagé, secrets, réglages), store (JSON + secrets), hub (flux SSE, diffusions),
+server/core/                          socle : context (réglages, secrets du site, registre), accounts (liste des comptes), space et spaces (espace de chaque coureur),
+                                      migrate-accounts (ancien format), store (JSON + secrets), hub (flux SSE, diffusions),
                                       security (mots de passe, sessions, anti-CSRF, limites de débit, en-têtes, anti-SSRF), http, text, geo, retention, auth
 server/features/tracking/             positions : tracker, stats (allure, heures de passage), public-state, tiles, ingest.routes.js (applis GPS), public.routes.js (état, SSE, push)
 server/features/auth/                 connexion, 2FA (totp : RFC 6238, codes de secours)

@@ -1,15 +1,15 @@
 'use strict';
 
 /**
- * État partagé du serveur (stockage, secrets, réglages lus dans l'environnement). Chargé une seule
- * fois au démarrage : les autres modules le requièrent au lieu de dépendre de server/index.js.
+ * Configuration du site (réglages lus dans l'environnement, secrets communs) et registre des espaces
+ * des coureurs. Chargé une seule fois au démarrage : les autres modules le requièrent au lieu de
+ * dépendre de server/index.js.
  */
 const path = require('path');
-const { Store } = require('./store');
-const alerts = require('../features/alerts/alerts');
-const safety = require('../features/sos/safety');
-const { Push } = require('../features/alerts/push');
-const sec = require('./security');
+const { loadSecrets } = require('./store');
+const { SLUG } = require('./accounts');
+const { migrateToAccounts } = require('./migrate-accounts');
+const { Spaces } = require('./spaces');
 
 /**
  * Origine canonique du site (PUBLIC_URL, ex. https://suivi.exemple.fr) : http(s) seulement, sans
@@ -31,42 +31,39 @@ function parsePublicUrl(raw) {
   return u.origin;
 }
 
-const store = new Store(process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data'));
+/** Compte du propriétaire du site, créé au premier démarrage (sans effet ensuite). */
+function ownerFromEnv(env = process.env) {
+  const slug = (env.OWNER_SLUG || '').trim() || 'coureur';
+  if (!SLUG.test(slug)) throw new Error(`OWNER_SLUG invalide (« ${slug} ») : 3 à 30 caractères, a-z, 0-9 et tiret (ni au début ni à la fin).`);
+  return { slug, email: (env.OWNER_EMAIL || '').trim() || null };
+}
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data');
 const RETENTION_DAYS = Number(process.env.TRACK_RETENTION_DAYS || 90); // 0 = conserver indéfiniment
 const PUSH_EXTRA_HOSTS = (process.env.PUSH_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
-let secrets;
+const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
+// Trace publique : points masqués autour du départ (et de l'arrivée une fois la course finie), en m
+const MASK_RAW = process.env.PUBLIC_TRACK_MASK_M;
+const TRACK_MASK_M = MASK_RAW == null || MASK_RAW === '' ? 300 : Math.max(0, Number(MASK_RAW) || 0);
+
 let PUBLIC_URL;
+let accounts;
+let spaces;
+let siteSecrets;
 try {
   PUBLIC_URL = parsePublicUrl(process.env.PUBLIC_URL);
-  secrets = store.secrets();
+  const owner = ownerFromEnv();
+  const site = loadSecrets(DATA_DIR);
+  accounts = migrateToAccounts(DATA_DIR, owner);
+  spaces = new Spaces(DATA_DIR, accounts, site, process.env.VAPID_SUBJECT || undefined);
+  siteSecrets = { tokenSecret: site.tokenSecret, vapid: site.vapid, generatedPassword: spaces.generatedPassword };
 } catch (err) {
-  // configuration invalide (ADMIN_PASSWORD trop court, secrets.json abîmé…) : message clair, pas de pile
+  // configuration invalide (ADMIN_PASSWORD trop court, fichier abîmé…) : message clair, pas de pile
   if (require.main && require.main.filename === path.join(__dirname, '..', 'index.js')) {
     console.error(`Démarrage impossible : ${err.message}`);
     process.exit(1);
   }
   throw err;
 }
-const state = store.state;
-const push = new Push(state, secrets.vapid, process.env.VAPID_SUBJECT || 'mailto:zotracker@example.com', () => store.save());
-const alertSettings = () => alerts.normalizeSettings(state.alertSettings);
-const NTFY_SERVER = (process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
-// Trace publique : points masqués autour du départ (et de l'arrivée une fois la course finie), en m
-const MASK_RAW = process.env.PUBLIC_TRACK_MASK_M;
-const TRACK_MASK_M = MASK_RAW == null || MASK_RAW === '' ? 300 : Math.max(0, Number(MASK_RAW) || 0);
-// génère et mémorise le canal privé des contacts au premier lancement
-state.safetySettings = safety.normalizeSafety({}, state.safetySettings || {});
-// confidentialité de la page publique : ouverte à tous ou réservée aux détenteurs du lien privé
-state.privacy = { mode: state.privacy && state.privacy.mode === 'link' ? 'link' : 'public', viewKey: (state.privacy && state.privacy.viewKey) || sec.randomKey(12) };
-store.save();
-// fond de carte choisi dans l'admin (voir features/tracking/tiles.js)
-const savedMap = state.map || {};
-state.map = {
-  provider: ['maptiler', 'carto'].includes(savedMap.provider) ? savedMap.provider : 'osm',
-  maptilerKey: savedMap.maptilerKey || '',
-  cartoKey: savedMap.cartoKey || '',
-};
 
-const activeRace = () => state.races.find((r) => r.id === state.activeRaceId) || null;
-
-module.exports = { parsePublicUrl, PUBLIC_URL, store, secrets, state, push, alertSettings, activeRace, RETENTION_DAYS, PUSH_EXTRA_HOSTS, NTFY_SERVER, TRACK_MASK_M };
+module.exports = { parsePublicUrl, PUBLIC_URL, accounts, spaces, siteSecrets, RETENTION_DAYS, PUSH_EXTRA_HOSTS, NTFY_SERVER, TRACK_MASK_M };

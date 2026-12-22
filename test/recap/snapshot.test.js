@@ -9,10 +9,12 @@ const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zt-recap-'));
 const { newRace } = require('../../server/core/store');
-const { state, TRACK_MASK_M } = require('../../server/core/context');
+const { spaces, TRACK_MASK_M } = require('../../server/core/context');
 const { haversine } = require('../../server/core/geo');
 const { purgeOldTracks } = require('../../server/core/retention');
 const { snapshotRecap, ensureRecap } = require('../../server/features/recap/recap');
+
+const { state } = spaces.owner();
 
 const DAY = 86_400_000;
 const T0 = 1_700_000_000_000;

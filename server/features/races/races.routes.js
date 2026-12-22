@@ -9,7 +9,6 @@ const { buildCourse, projectOnCourse } = require('../../core/geo');
 const { parsePace } = require('../tracking/stats');
 const alerts = require('../alerts/alerts');
 const { str } = require('../../core/http');
-const { store, state, activeRace } = require('../../core/context');
 const { broadcastFull, notifyIfActive } = require('../../core/hub');
 const { adminConfig } = require('../admin/admin-config');
 const { sanitizeCutoff, checkCutoffOrder } = require('./cutoffs');
@@ -17,7 +16,7 @@ const { sanitizeCutoff, checkCutoffOrder } = require('./cutoffs');
 const router = express.Router();
 
 function findRace(req, res, next) {
-  req.race = state.races.find((r) => r.id === req.params.id);
+  req.race = req.space.state.races.find((r) => r.id === req.params.id);
   if (!req.race) return res.status(404).json({ error: 'Course introuvable' });
   next();
 }
@@ -70,40 +69,40 @@ router.post('/races', (req, res) => {
   if (!applyOr400(res, race, req.body || {})) return;
   // pas de course « fantôme » : l'admin n'enregistre qu'une fois le nom saisi
   if (!race.name) return res.status(400).json({ error: 'Donne un nom à la course.' });
-  state.races.push(race);
-  if (!state.activeRaceId) state.activeRaceId = race.id;
-  store.save();
-  if (race.id === state.activeRaceId) broadcastFull();
-  res.json(adminConfig());
+  req.space.state.races.push(race);
+  if (!req.space.state.activeRaceId) req.space.state.activeRaceId = race.id;
+  req.space.save();
+  if (race.id === req.space.state.activeRaceId) broadcastFull(req.space);
+  res.json(adminConfig(req.space));
 });
 
 router.put('/races/:id', findRace, (req, res) => {
   if (!applyOr400(res, req.race, req.body || {})) return;
-  store.save();
-  notifyIfActive(req.race, 'profile');
-  res.json(adminConfig());
+  req.space.save();
+  notifyIfActive(req.space, req.race, 'profile');
+  res.json(adminConfig(req.space));
 });
 
 router.delete('/races/:id', findRace, (req, res) => {
   if (req.race.session.status === 'running') return res.status(409).json({ error: 'Termine la course avant de la supprimer.' });
-  state.races = state.races.filter((r) => r !== req.race);
-  if (state.activeRaceId === req.race.id) {
-    state.activeRaceId = null;
-    broadcastFull();
+  req.space.state.races = req.space.state.races.filter((r) => r !== req.race);
+  if (req.space.state.activeRaceId === req.race.id) {
+    req.space.state.activeRaceId = null;
+    broadcastFull(req.space);
   }
-  store.save();
-  res.json(adminConfig());
+  req.space.save();
+  res.json(adminConfig(req.space));
 });
 
 router.post('/races/:id/activate', findRace, (req, res) => {
-  const current = activeRace();
+  const current = req.space.activeRace();
   if (current && current !== req.race && current.session.status === 'running') {
     return res.status(409).json({ error: `« ${current.name} » est en cours : termine-la d'abord.` });
   }
-  state.activeRaceId = req.race.id;
-  store.save();
-  broadcastFull();
-  res.json(adminConfig());
+  req.space.state.activeRaceId = req.race.id;
+  req.space.save();
+  broadcastFull(req.space);
+  res.json(adminConfig(req.space));
 });
 
 router.post('/races/:id/course', findRace, (req, res) => {
@@ -134,9 +133,9 @@ router.post('/races/:id/course', findRace, (req, res) => {
   alerts.resetAlerts(race);
   if (aidStations) race.aidStations = aidStations;
   const importedAid = aidStations ? aidStations.length : 0;
-  store.save();
-  notifyIfActive(race);
-  res.json({ ...adminConfig(), imported: { length: race.course.length, elevationGain: race.course.elevationGain, aidStations: importedAid } });
+  req.space.save();
+  notifyIfActive(req.space, race);
+  res.json({ ...adminConfig(req.space), imported: { length: race.course.length, elevationGain: race.course.elevationGain, aidStations: importedAid } });
 });
 
 router.delete('/races/:id/course', findRace, (req, res) => {
@@ -145,9 +144,9 @@ router.delete('/races/:id/course', findRace, (req, res) => {
   req.race.session = defaultSession();
   req.race.track = [];
   alerts.resetAlerts(req.race);
-  store.save();
-  notifyIfActive(req.race);
-  res.json(adminConfig());
+  req.space.save();
+  notifyIfActive(req.space, req.race);
+  res.json(adminConfig(req.space));
 });
 
 module.exports = router;

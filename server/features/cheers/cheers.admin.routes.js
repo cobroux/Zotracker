@@ -2,14 +2,13 @@
 
 /** Admin : modération des encouragements (requireAdmin et sameOrigin viennent du routeur /api/admin). */
 const express = require('express');
-const { store, activeRace } = require('../../core/context');
 const { broadcast } = require('../../core/hub');
 const { notifyCheers } = require('./cheers.routes');
 
 const router = express.Router();
 
 function requireActive(req, res, next) {
-  req.race = activeRace();
+  req.race = req.space.activeRace();
   if (!req.race) return res.status(409).json({ error: "Aucune course n'est en ligne." });
   next();
 }
@@ -31,10 +30,11 @@ function withdraw(race, id) {
 }
 
 /** Enregistre, prévient le fil public (si touché) et l'admin, puis répond avec la boîte à jour. */
-function done(race, res, publicChanged) {
-  store.save();
-  if (publicChanged) broadcast('messages', race.messages);
-  notifyCheers(race);
+function done(req, res, publicChanged) {
+  const { race } = req;
+  req.space.save();
+  if (publicChanged) broadcast(req.space, 'messages', race.messages);
+  notifyCheers(req.space, race);
   res.json(view(race));
 }
 
@@ -53,7 +53,7 @@ router.put('/cheers/config', requireActive, (req, res) => {
     changed = kept.length !== race.messages.length;
     race.messages = kept;
   }
-  done(race, res, changed);
+  done(req, res, changed);
 });
 
 router.post('/cheers/:id/publish', requireActive, findCheer, (req, res) => {
@@ -64,20 +64,20 @@ router.post('/cheers/:id/publish', requireActive, findCheer, (req, res) => {
     race.messages = race.messages.slice(0, 100);
   }
   cheer.status = 'published'; // aucun push : le fil « En direct » seulement
-  done(race, res, true);
+  done(req, res, true);
 });
 
 router.post('/cheers/:id/unpublish', requireActive, findCheer, (req, res) => {
   const { race, cheer } = req;
   const was = withdraw(race, cheer.id);
   if (cheer.status === 'published') cheer.status = 'read';
-  done(race, res, was);
+  done(req, res, was);
 });
 
 router.delete('/cheers/:id', requireActive, findCheer, (req, res) => {
   const { race, cheer } = req;
   race.cheers = race.cheers.filter((c) => c !== cheer);
-  done(race, res, withdraw(race, cheer.id));
+  done(req, res, withdraw(race, cheer.id));
 });
 
 module.exports = router;

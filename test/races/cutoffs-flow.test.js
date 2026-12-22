@@ -9,7 +9,8 @@ const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zt-cutflow-'));
 const { newRace, migrate } = require('../../server/core/store');
-const { state } = require('../../server/core/context');
+const space = require('../../server/core/context').spaces.owner();
+const { state } = space;
 const { evaluateSafety } = require('../../server/features/sos/safety');
 const { raceInfo } = require('../../server/features/tracking/public-state');
 const notify = require('../../server/features/alerts/notify');
@@ -47,7 +48,7 @@ test('allure trop lente : 1 alerte tight puis 1 danger par barrière, jamais de 
 test('marge publique cohérente avec l’alerte', () => {
   const r = slowRace();
   for (let min = 1; min <= 50; min++) moveTo(r, T0, min);
-  const [a] = raceInfo(r).cutoffs;
+  const [a] = raceInfo(space, r).cutoffs;
   assert.strictEqual(a.estimated, true);
   assert.notStrictEqual(a.status, 'ok'); // à 20 min/km, le km 5 tombe après 70 min - 15
   assert.strictEqual(a.status, a.marginMs < 0 ? 'over' : 'tight');
@@ -64,7 +65,7 @@ test('simulation sans simNotify : aucune notification ntfy, alertes reçues seul
   let calls = 0;
   global.fetch = () => { calls++; return Promise.resolve({ ok: true }); };
   try {
-    notify.checkAlerts();
+    notify.checkAlerts(space);
   } finally {
     global.fetch = realFetch;
   }
@@ -82,5 +83,5 @@ test('ancien JSON sans barrières : aucune alerte, aucun champ cutoffs public', 
     evaluateSafety(r, { name: 'Enzo' }, state.safetySettings, T0 + min * MIN + 1000);
   }
   assert.strictEqual(barrierAlerts(r).length, 0);
-  assert.ok(!('cutoffs' in raceInfo(r)));
+  assert.ok(!('cutoffs' in raceInfo(space, r)));
 });

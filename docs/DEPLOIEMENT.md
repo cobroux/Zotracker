@@ -60,6 +60,26 @@ Depuis le Mac, avec la vraie clé : `rclone copyto oracle:zotracker-backups/<fic
 
 `COMPOSE_FILE=zotracker.server.yml /opt/zotracker/deploy.sh rollback` revient à la version précédente. Pour une version précise : `/opt/zotracker/deploy.sh <sha-40-caractères>` (doit être dans l'historique de `main`).
 
+### Passage aux comptes (lot 1, une seule fois)
+
+Au premier démarrage, `state.json` et les clés sont copiés dans `data/users/<id>/`, puis `accounts.json` est créé. Les anciens fichiers restent en place : l'ancienne version peut redémarrer avec eux.
+
+1. Pas de déploiement pendant une course ni la veille.
+2. Sur la VM, mets à jour `/opt/zotracker/zotracker.server.yml` (copie hors du clone, `deploy.sh` ne la remplace pas) depuis `deploy/oracle/zotracker.server.yml`, et ajoute `OWNER_EMAIL` au `.env` si tu veux. Vérifie avec `docker compose -f zotracker.server.yml config | grep OWNER_SLUG` : sans `OWNER_SLUG: enzo`, le compte s'appellerait `coureur`, et ce nom ne se change plus ensuite.
+3. Lance une sauvegarde à la main : `cd /opt/zotracker && COMPOSE_FILE=zotracker.server.yml ./backup.sh`. `deploy.sh` n'en fait pas si la dernière a moins de 24 h.
+4. Déploie, reconnecte-toi (une seule fois), vérifie les courses, puis envoie un point GPS et un SOS de test.
+5. Une fois tout vérifié, supprime l'ancien état, qui contient des positions : `docker compose -f zotracker.server.yml exec app rm /app/data/state.json`. Ne touche pas à `secrets.json` (secrets du site). **Le retour arrière simple n'est alors plus possible** : il faudrait restaurer la sauvegarde de l'étape 3.
+
+Après un retour arrière, l'ancienne version ne voit pas les données reçues depuis la migration. À l'inverse, redéployer la nouvelle version reprend `data/users/`, pas ce que l'ancienne a reçu entre-temps. Si l'ancienne version a servi après le retour arrière (y compris un retour automatique de `deploy.sh`), refais la migration depuis le `state.json` à jour, **avant l'étape 5** : sauvegarde, puis, appli arrêtée, mets de côté les fichiers de la première migration et redéploie :
+
+```bash
+docker compose -f zotracker.server.yml stop app
+docker compose -f zotracker.server.yml run --rm --no-deps --entrypoint sh app \
+  -c 'mkdir /app/data/avant-reprise && mv /app/data/accounts.json /app/data/users /app/data/avant-reprise/'
+```
+
+Ce que la nouvelle version avait reçu avant le retour arrière reste dans `avant-reprise/` (à supprimer après vérification).
+
 ### Interrupteur
 
 Variable `DEPLOY_ENABLED` absente ou différente de `true` : aucun déploiement. Ne déploie jamais pendant une course.
@@ -198,7 +218,9 @@ Connecte-toi sur `https://suivi.mondomaine.fr/admin`, puis va dans ⚙️ **Para
 Si tu perds à la fois ton téléphone d'authentification et tes codes de secours, désactive la double authentification depuis le serveur :
 
 ```bash
+docker compose stop app   # indispensable : l'appli en marche réécrirait l'ancienne liste des comptes
 docker compose run --rm app node server/index.js --disable-2fa
+docker compose up -d app
 ```
 
 ### Protection de la branche main (recommandé)

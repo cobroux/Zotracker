@@ -7,7 +7,7 @@
  * En cas d'erreurs de tuiles, le navigateur bascule sur le fond de secours.
  */
 const sec = require('../../core/security');
-const { state } = require('../../core/context');
+const { spaces } = require('../../core/context');
 
 const OSM_ATTRIBUTION = '&copy; contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const OSM = { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: OSM_ATTRIBUTION, maxZoom: 19 };
@@ -20,19 +20,23 @@ const OPENTOPOMAP = {
 const CARTO_KEY = /^[\x21-\x7E]{8,256}$/;
 const MAPTILER_KEY = CARTO_KEY;
 
+/** Réglage commun au site, choisi par son propriétaire. */
+const siteMap = () => spaces.owner().state.map;
+
 function currentTiles() {
+  const map = siteMap();
   let primary = OSM;
   if (process.env.TILE_URL) {
     primary = { url: process.env.TILE_URL, attribution: process.env.TILE_ATTRIBUTION || '', maxZoom: Number(process.env.TILE_MAX_ZOOM || 19) };
-  } else if (state.map.provider === 'carto' && CARTO_KEY.test(state.map.cartoKey)) {
+  } else if (map.provider === 'carto' && CARTO_KEY.test(map.cartoKey)) {
     primary = {
-      url: `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(state.map.cartoKey)}`,
+      url: `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(map.cartoKey)}`,
       attribution: `${OSM_ATTRIBUTION} &copy; <a href="https://carto.com/attributions">CARTO</a>`,
       maxZoom: 20,
     };
-  } else if (state.map.provider === 'maptiler' && MAPTILER_KEY.test(state.map.maptilerKey)) {
+  } else if (map.provider === 'maptiler' && MAPTILER_KEY.test(map.maptilerKey)) {
     // styles « Dataviz » : sobres, faits pour qu'un tracé ressorte ; variante sombre native (sans filtre CSS)
-    const style = (id) => `https://api.maptiler.com/maps/${id}/256/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(state.map.maptilerKey)}`;
+    const style = (id) => `https://api.maptiler.com/maps/${id}/256/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(map.maptilerKey)}`;
     primary = {
       url: style('dataviz-v4-light'),
       dark: style('dataviz-v4-dark'),
@@ -48,4 +52,4 @@ const tileHosts = () => {
   return [...sec.tileHostsFor(t.url), ...sec.tileHostsFor(t.fallback.url)];
 };
 
-module.exports = { currentTiles, tileHosts, MAPTILER_KEY, CARTO_KEY };
+module.exports = { siteMap, currentTiles, tileHosts, MAPTILER_KEY, CARTO_KEY };

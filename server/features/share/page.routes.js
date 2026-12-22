@@ -4,10 +4,13 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
-const { state, activeRace, PUBLIC_URL } = require('../../core/context');
+const { spaces, PUBLIC_URL } = require('../../core/context');
 const { shareMetaTags, recapMetaTags, injectShareMeta } = require('./share-meta');
 const { recapMode } = require('../recap/recap.routes');
 const { ensureRecap } = require('../recap/recap');
+
+// pages du propriétaire, jusqu'aux adresses /c/<nom> (lot 2)
+const owner = spaces.owner();
 
 const DEFAULT_FILE = path.join(__dirname, '..', '..', '..', 'public', 'index.html');
 
@@ -47,7 +50,7 @@ function pageRouter(file = DEFAULT_FILE, publicUrl = PUBLIC_URL) {
       return next(err);
     }
     const origin = pageOrigin(req, publicUrl);
-    const tags = shareMetaTags({ origin, privacy: state.privacy, runner: state.runner, race: activeRace() });
+    const tags = shareMetaTags({ origin, privacy: owner.state.privacy, runner: owner.state.runner, race: owner.activeRace() });
     res.set('Cache-Control', 'no-store').type('html').send(injectShareMeta(html, tags));
   });
   return router;
@@ -67,10 +70,10 @@ function recapPageRouter(file = RECAP_FILE, publicUrl = PUBLIC_URL) {
       return next(err);
     }
     const id = typeof req.query.r === 'string' ? req.query.r : '';
-    const race = state.races.find((r) => r.id === id && r.session && r.session.status === 'finished') || null;
-    const mode = race ? recapMode(race) : 'off';
+    const race = owner.state.races.find((r) => r.id === id && r.session && r.session.status === 'finished') || null;
+    const mode = race ? recapMode(owner, race) : 'off';
     const recap = race && mode === 'public' ? ensureRecap(race) : null;
-    const tags = recapMetaTags({ origin: pageOrigin(req, publicUrl), mode, runner: state.runner, race, recap });
+    const tags = recapMetaTags({ origin: pageOrigin(req, publicUrl), mode, runner: owner.state.runner, race, recap });
     res.set('Cache-Control', 'no-store').type('html').send(injectShareMeta(html, tags));
   });
   return router;
