@@ -209,3 +209,30 @@ test('la rétention efface les anciennes traces des deux comptes, même si l’u
   a.state.races = races;
   assert.deepStrictEqual(old[1].track, []);
 });
+
+test('notifications : le clic ouvre la page du coureur, tag propre au compte', async (t) => {
+  const sent = { a: [], b: [] };
+  t.mock.method(a.push, 'send', async (p) => { sent.a.push(p); });
+  t.mock.method(b.push, 'send', async (p) => { sent.b.push(p); });
+  notify.sendPush(b, { title: 'Bob', tag: 'start' });
+  notify.sendPush(a, { title: 'Alice', tag: 'start' });
+  assert.strictEqual(sent.b.length, 1);
+  assert.strictEqual(sent.a.length, 1);
+  assert.strictEqual(sent.b[0].url, '/c/bob');
+  assert.strictEqual(sent.a[0].url, '/c/alice');
+  assert.strictEqual(sent.b[0].tag, 'bob-start');
+  assert.strictEqual(sent.a[0].tag, 'alice-start');
+  // sans tag : aucun tag inventé
+  notify.sendPush(b, { title: 'Bob' });
+  assert.strictEqual(sent.b[1].tag, undefined);
+});
+
+test('alerte de test de Bob : le clic ouvre /c/bob, tag préfixé', async (t) => {
+  const sent = [];
+  t.mock.method(b.push, 'send', async (p) => { sent.push(p); return { sent: 0, total: 0, expired: 0 }; });
+  const res = await fetch(base + '/api/admin/alerts/test', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, cookie: cookieOf(b) }, body: '{}' });
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(sent.length, 1);
+  assert.strictEqual(sent[0].url, '/c/bob');
+  assert.match(sent[0].tag, /^bob-/);
+});

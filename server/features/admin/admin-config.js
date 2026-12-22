@@ -28,6 +28,7 @@ function adminConfig(space) {
   const { secrets, state, push } = space;
   const race = space.activeRace();
   return {
+    account: { slug: space.account.slug }, // adresse publique /c/<nom> ; ni e-mail ni id
     trackerKey: secrets.trackerKey,
     sosKey: secrets.sosKey,
     alertSettings: space.alertSettings(),

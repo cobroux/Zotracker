@@ -14,6 +14,7 @@ const sharedFrontGlobals = {
   L: 'readonly', // Leaflet (/vendor/leaflet/leaflet.js)
   ZT: 'readonly', // public/shared/common.js (const ZT au niveau du script)
   ZTA: 'readonly', // public/admin/js/core.js (window.ZTA)
+  ZTRef: 'readonly', // public/tracking/js/runner-ref.js (window.ZTRef)
   ZTStats: 'readonly', // server/features/tracking/stats.js servi à /shared/stats.js
   ZTTheme: 'readonly', // public/shared/theme.js (window.ZTTheme)
   ZT_TILES: 'readonly', // /tiles.js, généré par server/index.js

@@ -15,6 +15,8 @@ const srv = require('../../server/index');
 const express = require('express');
 const { pageRouter } = require('../../server/features/share/page.routes');
 
+// page de suivi du propriétaire (OWNER_SLUG absent : « coureur »)
+const P = '/c/coureur';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'zt-og-page-'));
 const PAGE = path.join(TMP, 'index.html');
 const HTML = `<!doctype html><html><head><title>t</title>\n${MARKER}\n</head><body></body></html>`;
@@ -72,7 +74,7 @@ test('shareMetaTags : course terminée et course en cours', () => {
 
 test('page publique : balises présentes et échappées en mode public', async () => {
   setup({ id: 'r1', name: 'Trail "><script>x</script>', plannedStart: '2026-11-14T08:30:00Z' }, 'Léa "><script>alert(1)</script>', 'public');
-  const res = await fetch(miniBase + '/', { headers: { 'X-Forwarded-Proto': 'https' } });
+  const res = await fetch(miniBase + P, { headers: { 'X-Forwarded-Proto': 'https' } });
   const html = await res.text();
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
@@ -82,23 +84,23 @@ test('page publique : balises présentes et échappées en mode public', async (
   assert.match(html, /<meta property="og:title" content="Suis Léa &quot;&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; en direct · Trail/);
   assert.match(html, /<meta property="og:description" content="Départ samedi 14 novembre à 09:30 · position en direct et heures de passage">/);
   assert.match(html, /<meta property="og:image" content="https:\/\/127\.0\.0\.1:\d+\/img\/og\.png">/);
-  assert.match(html, /<meta property="og:url" content="https:\/\/127\.0\.0\.1:\d+\/">/);
+  assert.match(html, /<meta property="og:url" content="https:\/\/127\.0\.0\.1:\d+\/c\/coureur">/);
   assert.match(html, /<meta property="og:type" content="website">/);
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
   assert.match(html, /<meta name="description" /);
-  assert.strictEqual((await fetch(miniBase + '/index.html')).status, 200);
+  
 });
 
 test('page publique : aucune course, titre générique', async () => {
   setup(null, 'Léa', 'public');
-  const html = await (await fetch(miniBase + '/')).text();
+  const html = await (await fetch(miniBase + P)).text();
   assert.match(html, /og:title" content="Suivi en direct"/);
   assert.ok(!html.includes('Léa'));
 });
 
 test('page publique : mode lien privé, aucun nom ni course dans les balises', async () => {
   setup({ id: 'r1', name: 'Trail secret', location: 'Annecy', plannedStart: '2026-11-14T08:30:00Z' }, 'Léa Dupont', 'link');
-  const html = await (await fetch(miniBase + '/')).text();
+  const html = await (await fetch(miniBase + P)).text();
   assert.match(html, /content="Suivi en direct · lien privé"/);
   assert.ok(!/Léa|Dupont|secret|Annecy|novembre/.test(html), 'ni coureur, ni course, ni lieu, ni date');
 });
@@ -107,11 +109,11 @@ test('page publique : sans marqueur, fichier renvoyé tel quel ; relu si modifi�
   setup(null, '', 'public');
   fs.writeFileSync(PAGE, '<html><head></head></html>');
   fs.utimesSync(PAGE, new Date(), new Date(Date.now() + 5000));
-  assert.strictEqual(await (await fetch(miniBase + '/')).text(), '<html><head></head></html>');
+  assert.strictEqual(await (await fetch(miniBase + P)).text(), '<html><head></head></html>');
 });
 
 test('page publique réelle : en-têtes de sécurité et pas de cache', async () => {
-  const res = await fetch(base + '/');
+  const res = await fetch(base + P);
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.headers.get('cache-control'), 'no-store');
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
@@ -126,15 +128,15 @@ test('police des chiffres : Barlow Semi Condensed servie localement', async () =
 test('page publique réelle (public/index.html) : contient le marqueur remplacé par og:title', async () => {
   assert.ok(fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8').includes(MARKER), 'marqueur présent dans le fichier');
   setup(null, '', 'public');
-  const html = await (await fetch(base + '/')).text();
+  const html = await (await fetch(base + P)).text();
   assert.ok(!html.includes(MARKER));
   assert.match(html, /<meta property="og:title" content="Suivi en direct"/);
 });
 
-test('/ et /index.html passent par la page (aperçu), pas //, /./ ni le static brut', async () => {
+test('/c/<nom> passe par la page (aperçu) ; //, /./ et /index.html ne servent pas le fichier brut', async () => {
   setup(null, '', 'public');
-  assert.match(await (await fetch(base + '/index.html')).text(), /og:title/);
-  for (const raw of ['//', '/./']) {
+  assert.match(await (await fetch(base + P)).text(), /og:title/);
+  for (const raw of ['//', '/./', '/index.html']) {
     const res = await fetch(base + raw);
     const body = await res.text();
     assert.ok(!body.includes(MARKER), `${raw} ne sert pas le fichier brut`);
@@ -149,7 +151,7 @@ test('PUBLIC_URL : origine fixée, Host forgé ignoré ; sinon protocole limité
   const s = app.listen(0);
   await new Promise((r) => s.on('listening', r));
   try {
-    const res = await fetch(`http://127.0.0.1:${s.address().port}/`, { headers: { 'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'https' } });
+    const res = await fetch(`http://127.0.0.1:${s.address().port}${P}`, { headers: { 'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'https' } });
     assert.ok(res.ok);
   } finally {
     s.close();
@@ -162,8 +164,8 @@ test('PUBLIC_URL : origine fixée, Host forgé ignoré ; sinon protocole limité
   const s2 = app2.listen(0);
   await new Promise((r) => s2.on('listening', r));
   try {
-    const html = await (await fetch(`http://127.0.0.1:${s2.address().port}/`, { headers: { Host: 'evil.example' } })).text();
-    assert.match(html, /og:url" content="https:\/\/suivi\.exemple\.fr\/"/);
+    const html = await (await fetch(`http://127.0.0.1:${s2.address().port}${P}`, { headers: { Host: 'evil.example' } })).text();
+    assert.match(html, /og:url" content="https:\/\/suivi\.exemple\.fr\/c\/coureur"/);
     assert.match(html, /og:image" content="https:\/\/suivi\.exemple\.fr\/img\/og\.png"/);
     assert.ok(!html.includes('evil.example'));
   } finally {
@@ -222,9 +224,9 @@ test('describeRecap : link, off ou course inconnue => même texte générique, s
 });
 
 test('recapMetaTags : valeurs échappées', () => {
-  const tags = recapMetaTags({ origin: 'https://x.fr', mode: 'public', runner: { name: 'Léa' }, race: RACE, recap: RECAP });
+  const tags = recapMetaTags({ origin: 'https://x.fr', slug: 'lea', mode: 'public', runner: { name: 'Léa' }, race: RACE, recap: RECAP });
   assert.ok(!tags.includes('<b>'));
-  assert.match(tags, /og:url" content="https:\/\/x\.fr\/recap"/);
+  assert.match(tags, /og:url" content="https:\/\/x\.fr\/c\/lea\/recap"/);
 });
 
 test('/recap : aperçu public, générique en link et pour un id inconnu', async () => {

@@ -11,8 +11,17 @@ const { fmtKm, firstName } = require('../../core/text');
 const { spaces, NTFY_SERVER } = require('../../core/context');
 const { broadcast, broadcastAdmin } = require('../../core/hub');
 
+/** Contenu d'une notification du coureur : le clic ouvre sa page /c/<nom>. */
+function pushPayload(space, payload) {
+  const slug = space.account.slug;
+  // tag préfixé par le compte : une alerte de Bob ne remplace pas celle d'Alice sur le même téléphone
+  const tag = payload.tag ? { tag: `${slug}-${payload.tag}` } : {};
+  return { icon: '/img/icon-192.png', url: `/c/${slug}`, ...payload, ...tag };
+}
+
+/** Notification push aux abonnés du coureur, sans attendre ; un échec est journalisé. */
 function sendPush(space, payload) {
-  space.push.send({ icon: '/img/icon-192.png', url: '/', ...payload }).catch((err) => console.error('Push :', err.message));
+  space.push.send(pushPayload(space, payload)).catch((err) => console.error('Push :', err.message));
 }
 
 /** Évalue les règles d'alerte sur la course en ligne et diffuse les nouvelles alertes. */
@@ -151,4 +160,4 @@ function triggerSos(space, { lat, lon, acc, note, source, cancel }) {
 const checkAllAlerts = () => spaces.each('Alertes', checkAlerts);
 setInterval(checkAllAlerts, 20_000).unref();
 
-module.exports = { sendPush, checkAlerts, checkAllAlerts, retryUndeliveredSos, dispatchSafety, triggerSos, NTFY_RETRY_DELAYS };
+module.exports = { pushPayload, sendPush, checkAlerts, checkAllAlerts, retryUndeliveredSos, dispatchSafety, triggerSos, NTFY_RETRY_DELAYS };

@@ -28,7 +28,7 @@
       toast('Visibilité du récap enregistrée');
     }) }, [['public', 'Public'], ['link', 'Lien privé'], ['off', 'Désactivé']].map(([v, label]) => el('option', { value: v, selected: v === current ? '' : null }, label)));
     return el('span', { class: 'race-recap' },
-      el('a', { href: `/recap?r=${encodeURIComponent(r.id)}`, target: '_blank', rel: 'noopener' }, 'Voir le récap'),
+      el('a', { href: `/c/${config.account.slug}/recap?r=${encodeURIComponent(r.id)}`, target: '_blank', rel: 'noopener' }, 'Voir le récap'),
       el('label', { for: select.id }, 'Récap ', select));
   }
 

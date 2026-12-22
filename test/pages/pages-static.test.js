@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PUBLIC = path.join(__dirname, '..', '..', 'public');
-const PAGES = ['index.html', 'admin.html', 'sos.html'];
+const PAGES = ['index.html', 'admin.html', 'sos.html', 'home.html', 'introuvable.html'];
 const read = (f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8');
 
 for (const page of PAGES) {
@@ -36,6 +36,51 @@ for (const page of PAGES) {
     for (const m of html.matchAll(/<img\b([^>]*)>/g)) assert.match(m[1], /\balt=/, m[0]);
   });
 }
+
+test('admin.html : liens « Voir la page publique » complétés par le script (/c/<nom>), jamais href="/"', () => {
+  const html = read('admin.html');
+  const links = [...html.matchAll(/<a\b[^>]*>Voir la page publique/g)].map((m) => m[0]);
+  assert.ok(links.length >= 2);
+  for (const a of links) {
+    assert.match(a, /class="[^"]*js-public-link/, a);
+    assert.doesNotMatch(a, /href="\/"/, a);
+  }
+});
+
+test('admin : liens publics construits sur /c/<nom>', () => {
+  const settings = read('admin/js/settings.js');
+  assert.match(settings, /\/c\/\$\{/);
+  assert.doesNotMatch(settings, /\/\?k=/);
+  assert.match(read('admin/js/races.js'), /\/c\/\$\{[^}]+\}\/recap\?r=/);
+});
+
+test('index.html : runner-ref.js chargé avant core.js', () => {
+  const html = read('index.html');
+  const ref = html.indexOf('<script src="/tracking/js/runner-ref.js"></script>');
+  assert.ok(ref > 0 && ref < html.indexOf('<script src="/tracking/js/core.js"></script>'));
+});
+
+test('recap.html : runner-ref.js chargé avant /recap/js/core.js', () => {
+  const html = read('recap.html');
+  const ref = html.indexOf('<script src="/tracking/js/runner-ref.js"></script>');
+  assert.ok(ref > 0 && ref < html.indexOf('<script src="/recap/js/core.js"></script>'));
+});
+
+test('récap : liens et appels construits sur /c/<nom>', () => {
+  const core = read('recap/js/core.js');
+  assert.match(core, /ZTRef\.slugFromPath\(location\.pathname\)/);
+  assert.match(core, /ZTRef\.withKey\(`\/c\/\$\{R\.slug\}`/);
+  assert.doesNotMatch(read('recap/js/list.js'), /`\/recap\?r=/);
+});
+
+test('push.js : abonnement mémorisé par coureur, l’abonnement du navigateur n’est jamais annulé', () => {
+  const push = read('tracking/js/push.js');
+  assert.match(push, /pushFlagName\(P\.slug\)/);
+  assert.doesNotMatch(push, /\.unsubscribe\(\)/);
+  assert.match(push, /c: P\.slug/);
+  // désabonnement refusé (429, 5xx) : le témoin reste, sinon le bouton ment
+  assert.match(push, /const res = await post\('\/api\/push\/unsubscribe'[^\n]*\n\s*if \(!res\.ok\) throw/);
+});
 
 test('style.css : champs de formulaire à 16 px minimum (pas de zoom automatique sur iPhone)', () => {
   const css = read('shared/style.css');

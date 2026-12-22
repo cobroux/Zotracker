@@ -36,6 +36,11 @@ test('la session de Bob n’ouvre que l’espace de Bob', async () => {
   assert.strictEqual((await (await get('/api/admin/config', cookieOf(a))).json()).trackerKey, a.secrets.trackerKey);
 });
 
+test('config admin : account vaut { slug } du compte connecté, sans e-mail ni id', async () => {
+  assert.deepStrictEqual((await (await get('/api/admin/config', cookieOf(b))).json()).account, { slug: 'bob' });
+  assert.deepStrictEqual((await (await get('/api/admin/config', cookieOf(a))).json()).account, { slug: 'alice' });
+});
+
 test('nom absent, inconnu ou piégé', async () => {
   assert.strictEqual((await get('/api/state')).status, 200);
   for (const q of ['c=inconnu', 'c=bob&c=alice', 'c=__proto__', 'c=']) {

@@ -1,6 +1,10 @@
 'use strict';
 
+const crypto = require('crypto');
 const webpush = require('web-push');
+
+// topic Web Push : 32 caractères base64url au plus ; une empreinte garde deux tags longs distincts (<nom>-<id>)
+const topicOf = (tag) => crypto.createHash('sha256').update(String(tag)).digest('base64url').slice(0, 32);
 
 /**
  * Notifications push (Web Push) vers les supporters abonnés.
@@ -45,7 +49,7 @@ class Push {
     for (let i = 0; i < subs.length; i += 50) {
       await Promise.all(subs.slice(i, i + 50).map(async (sub) => {
         try {
-          await webpush.sendNotification(sub, body, { TTL: 15 * 60, urgency: 'high', topic: payload.tag ? payload.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) : undefined });
+          await webpush.sendNotification(sub, body, { TTL: 15 * 60, urgency: 'high', topic: payload.tag ? topicOf(payload.tag) : undefined });
           sent++;
         } catch (err) {
           if (err.statusCode === 404 || err.statusCode === 410) expired.add(sub.endpoint);

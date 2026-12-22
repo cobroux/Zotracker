@@ -4,7 +4,7 @@
 (() => {
   const R = window.ZTR;
 
-  const href = (id) => `/recap?r=${encodeURIComponent(id)}${R.key ? `&k=${encodeURIComponent(R.key)}` : ''}`;
+  const href = (id) => ZTRef.withKey(`/c/${R.slug}/recap?r=${encodeURIComponent(id)}`, R.key);
 
   function item(r) {
     const date = r.plannedStart ? new Date(r.plannedStart).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';

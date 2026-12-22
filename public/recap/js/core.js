@@ -12,6 +12,7 @@ window.ZTR = (() => {
     el: ZT.el,
     id: params.get('r') || '',
     key: params.get('k') || '', // clé du lien privé, relayée telle quelle à l'API
+    slug: ZTRef.slugFromPath(location.pathname), // coureur de la page (/c/<nom>/recap)
     data: null, // { id, name, location, plannedStart, runner, recap }
     t: 0, // temps écoulé du rejeu (ms) : source unique, lue par la carte et le profil
     modules: [], // fonctions d'initialisation(data) enregistrées par table.js, replay.js…
@@ -19,7 +20,7 @@ window.ZTR = (() => {
   };
 
   R.reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  R.query = () => (R.key ? `?k=${encodeURIComponent(R.key)}` : '');
+  R.query = () => ZTRef.apiUrl('', { slug: R.slug, key: R.key });
 
   /** « 1 h 02 min 05 s » ; '–' si inconnu. */
   R.fmtElapsed = (ms) => {
@@ -69,7 +70,7 @@ window.ZTR = (() => {
   }
 
   async function load() {
-    $('backLink').href = `/${R.query()}`;
+    $('backLink').href = ZTRef.withKey(`/c/${R.slug}`, R.key);
     try {
       if (!R.id) {
         if (!R.listLoader) return say('Ce récap n’est pas disponible.');

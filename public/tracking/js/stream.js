@@ -8,13 +8,16 @@
   const P = window.ZTP;
   const { el } = P;
 
-  /** Clé du lien privé : dans l'URL (?k=…) ou mémorisée lors d'une visite précédente. */
-  P.viewKey = (() => {
-    const k = new URLSearchParams(location.search).get('k');
-    if (k) P.storage.set('zt-view-key', k);
-    return k || P.storage.get('zt-view-key') || '';
-  })();
-  P.withKey = (url) => (P.viewKey ? `${url}${url.includes('?') ? '&' : '?'}k=${encodeURIComponent(P.viewKey)}` : url);
+  const Ref = window.ZTRef;
+  P.slug = Ref.slugFromPath(location.pathname);
+  const keyName = Ref.viewKeyName(P.slug);
+
+  const LEGACY_KEY = 'zt-view-key'; // clé commune d'avant /c/<nom>
+  const urlKey = new URLSearchParams(location.search).get('k') || '';
+  /** Clé du lien privé : dans l'URL (?k=…) ou mémorisée pour ce coureur ; fixée par connect(). */
+  P.viewKey = urlKey || P.storage.get(keyName) || '';
+  /** URL d'API pour ce coureur (c=<nom>) avec la clé du lien privé. */
+  P.api = (url) => Ref.apiUrl(url, { slug: P.slug, key: P.viewKey });
 
   function showPrivate() {
     P.state = null; // arrête les rafraîchissements périodiques
@@ -49,17 +52,23 @@
 
   async function connect() {
     // en mode privé, une clé absente ou révoquée donne un 403 : on l'explique au lieu de boucler
-    try {
-      const res = await fetch(P.withKey('/api/state'));
-      if (res.status === 403) { blocked = true; return showPrivate(); }
-    } catch { /* hors ligne : EventSource réessaiera */ }
+    const probe = async (key) => {
+      const res = await fetch(Ref.apiUrl('/api/state', { slug: P.slug, key })).catch(() => null);
+      return res ? res.status : null; // hors ligne : EventSource réessaiera
+    };
+    const r = await Ref.resolveViewKey({ urlKey, storedKey: P.storage.get(keyName), legacyKey: P.storage.get(LEGACY_KEY), probe });
+    P.viewKey = r.key;
+    if (r.status === 403) { blocked = true; return showPrivate(); }
+    // clé acceptée : mémorisée pour ce coureur seulement (une clé refusée n'est jamais rangée)
+    if (r.status === 200 && r.key) P.storage.set(keyName, r.key);
+    if (r.legacy) P.storage.del(LEGACY_KEY);
     openStream();
   }
 
   function openStream() {
     closeStream();
     openedAt = Date.now();
-    const source = new EventSource(P.withKey('/api/stream'));
+    const source = new EventSource(P.api('/api/stream'));
     es = source;
     probed = false;
     source.onopen = () => { probed = false; setOnline(true); };
@@ -68,7 +77,7 @@
       // suivi passé en privé ou lien révoqué pendant la visite ? Un seul test par épisode d'erreur (EventSource réessaie en boucle)
       if (probed) return;
       probed = true;
-      const res = await fetch(P.withKey('/api/state')).catch(() => null);
+      const res = await fetch(P.api('/api/state')).catch(() => null);
       if (!res) probed = false; // réseau coupé : on retentera à la prochaine erreur
       if (res && res.status === 403) { blocked = true; closeStream(); showPrivate(); }
     };

@@ -54,8 +54,8 @@ function renderTags(origin, urlPath, { title, description }) {
   ].join('\n    ');
 }
 
-/** Balises de l'aperçu de la page publique. */
-const shareMetaTags = ({ origin, ...ctx }) => renderTags(origin, '/', shareText(ctx));
+/** Balises de l'aperçu de la page publique du coureur `slug`. */
+const shareMetaTags = ({ origin, slug, ...ctx }) => renderTags(origin, `/c/${slug}`, shareText(ctx));
 
 const RECAP_GENERIC = { title: 'Récap de course', description: 'Ouvre le lien partagé pour voir le récap de la course.' };
 
@@ -73,8 +73,8 @@ function describeRecap({ mode, runner, race, recap }) {
   return { title: race.name ? `Récap de ${name} · ${race.name}` : `Récap de ${name}`, description: facts.join(' · ') };
 }
 
-/** Balises de l'aperçu de la page récap. */
-const recapMetaTags = ({ origin, ...ctx }) => renderTags(origin, '/recap', describeRecap(ctx));
+/** Balises de l'aperçu de la page récap du coureur `slug`. */
+const recapMetaTags = ({ origin, slug, ...ctx }) => renderTags(origin, `/c/${slug}/recap`, describeRecap(ctx));
 
 /** Remplace le marqueur ; sans marqueur, la page est rendue telle quelle. */
 const injectShareMeta = (html, tags) => (html.includes(MARKER) ? html.replace(MARKER, () => tags) : html);

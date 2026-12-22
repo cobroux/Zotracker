@@ -167,7 +167,7 @@
     if (status !== 'running') $('paceDetails').hidden = true;
     const recapLink = $('recapLink');
     recapLink.hidden = !(status === 'finished' && P.state.recapEnabled && P.state.race);
-    if (!recapLink.hidden) recapLink.href = P.withKey(`/recap?r=${encodeURIComponent(P.state.race.id)}`);
+    if (!recapLink.hidden) recapLink.href = window.ZTRef.withKey(`/c/${P.slug}/recap?r=${encodeURIComponent(P.state.race.id)}`, P.viewKey);
 
     const pct = s.total && status !== 'idle' ? Math.min(100, (s.progress / s.total) * 100) : 0;
     const bar = $('progressBox');

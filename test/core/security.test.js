@@ -312,6 +312,23 @@ test('notifications push : échecs (hors 404/410) journalisés avec leur code', 
   assert.doesNotMatch(logs[0], /410|fcm/);
 });
 
+test('notifications push : topic distinct pour deux tags longs, au format Web Push', async (t) => {
+  const webpush = require('web-push');
+  const { Push } = require('../../server/features/alerts/push');
+  const st = { pushSubscriptions: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/1', keys: { p256dh: 'p', auth: 'a' } }] };
+  const topics = [];
+  t.mock.method(webpush, 'sendNotification', async (sub, body, opts) => { topics.push(opts.topic); });
+  t.mock.method(webpush, 'setVapidDetails', () => {});
+  const push = new Push(st, { publicKey: 'x', privateKey: 'y' }, 'mailto:test@example.com', () => {});
+  const slug = 'a'.repeat(30);
+  await push.send({ title: 'A', tag: `${slug}-11111111-1111-1111-1111-111111111111` });
+  await push.send({ title: 'B', tag: `${slug}-12222222-2222-2222-2222-222222222222` });
+  await push.send({ title: 'C' });
+  assert.notStrictEqual(topics[0], topics[1]);
+  for (const tp of topics.slice(0, 2)) assert.match(tp, /^[A-Za-z0-9_-]{1,32}$/);
+  assert.strictEqual(topics[2], undefined);
+});
+
 // à garder en dernier : remplit le compteur global d'échecs de connexion
 test('frein global de connexion : ralentit après 100 échecs, sans verrouiller l’admin', async () => {
   const statuses = [];

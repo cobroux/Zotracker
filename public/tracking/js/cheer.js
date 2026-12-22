@@ -26,7 +26,7 @@
       const res = await fetch('/api/cheers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: $('cheerName').value.trim(), text: $('cheerText').value.trim(), k: P.viewKey }),
+        body: JSON.stringify({ name: $('cheerName').value.trim(), text: $('cheerText').value.trim(), c: P.slug, k: P.viewKey }),
       });
       if (!res.ok) throw new Error(`envoi refusé (${res.status})`);
       $('cheerText').value = '';

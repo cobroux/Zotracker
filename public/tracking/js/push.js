@@ -6,6 +6,9 @@
   const { $ } = P;
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   let reg = null;
+  // un seul abonnement par navigateur pour tout le site : « abonné à ce coureur » est mémorisé à part
+  const flag = () => window.ZTRef.pushFlagName(P.slug);
+  const followed = (sub) => !!sub && P.storage.get(flag()) === '1';
 
   function render(on, note) {
     if (!$('alertBtn')) return;
@@ -30,7 +33,7 @@
       reg = await navigator.serviceWorker.register('/sw.js');
       const sub = await reg.pushManager.getSubscription();
       if (!$('alertBtn')) return; // la page est passée en « suivi privé » entre-temps
-      render(!!sub);
+      render(followed(sub));
       $('alertBtn').hidden = false;
     } catch {
       if ($('alertStatus')) $('alertStatus').textContent = 'Les alertes s’affichent sur cette page.';
@@ -49,21 +52,29 @@
     btn.disabled = true;
     try {
       const existing = await reg.pushManager.getSubscription();
-      if (existing) {
-        await post('/api/push/unsubscribe', { endpoint: existing.endpoint, k: P.viewKey });
-        await existing.unsubscribe();
+      if (followed(existing)) {
+        // se désabonner de ce coureur seulement : l'abonnement du navigateur sert aux autres
+        const res = await post('/api/push/unsubscribe', { c: P.slug, k: P.viewKey, endpoint: existing.endpoint });
+        if (!res.ok) throw new Error(`désabonnement refusé (${res.status})`);
+        P.storage.del(flag());
         return render(false);
       }
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') return render(false, 'Notifications refusées : autorise-les pour ce site dans les réglages du navigateur.');
-      const { publicKey } = await fetch(P.withKey('/api/push/key')).then((r) => r.json());
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
-      const res = await post('/api/push/subscribe', { subscription: sub.toJSON(), k: P.viewKey });
+      let sub = existing;
+      if (!sub) {
+        const { publicKey } = await fetch(P.api('/api/push/key')).then((r) => r.json());
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
+      }
+      const res = await post('/api/push/subscribe', { c: P.slug, k: P.viewKey, subscription: sub.toJSON() });
       if (!res.ok) throw new Error(`abonnement refusé (${res.status})`);
+      P.storage.set(flag(), '1');
       render(true);
     } catch (err) {
       console.warn('alertes :', err);
-      render(false, 'Impossible d’activer les alertes sur ce téléphone. Elles restent visibles sur cette page.');
+      // le témoin dit l'état réel : posé seulement après un abonnement accepté, retiré après un désabonnement accepté
+      const on = P.storage.get(flag()) === '1';
+      render(on, on ? 'Impossible de couper les alertes pour le moment. Réessaie dans un instant.' : 'Impossible d’activer les alertes sur ce téléphone. Elles restent visibles sur cette page.');
     } finally {
       btn.disabled = false;
     }

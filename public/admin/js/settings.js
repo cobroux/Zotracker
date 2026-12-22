@@ -113,10 +113,13 @@
   function fillAccount(c) {
     const f = $('privacyForm');
     f.mode.value = c.privacy.mode;
-    $('privateLink').textContent = `${location.origin}/?k=${encodeURIComponent(c.privacy.viewKey)}`;
+    const page = `/c/${c.account.slug}`;
+    const pageWithKey = `${page}?k=${encodeURIComponent(c.privacy.viewKey)}`;
+    $('privateLink').textContent = location.origin + pageWithKey;
     $('privateLinkBox').hidden = c.privacy.mode !== 'link';
     $('publicLinkBox').hidden = c.privacy.mode === 'link';
-    $('publicLink').textContent = `${location.origin}/`;
+    $('publicLink').textContent = location.origin + page;
+    for (const a of document.querySelectorAll('.js-public-link')) a.href = c.privacy.mode === 'link' ? pageWithKey : page;
     $('passwordForm').hidden = c.passwordFromEnv;
     $('passwordEnv').hidden = !c.passwordFromEnv;
     $('rotateKey').disabled = c.trackerKeyFromEnv;

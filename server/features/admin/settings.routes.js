@@ -11,6 +11,7 @@ const { firstName } = require('../../core/text');
 const { sanitizeMarker } = require('../races/marker');
 const { MAPTILER_KEY, CARTO_KEY } = require('../tracking/tiles');
 const { broadcast } = require('../../core/hub');
+const { pushPayload } = require('../alerts/notify');
 const { closeStreams } = require('../../core/streams');
 const { raceInfo } = require('../tracking/public-state');
 const { dispatchSafety, triggerSos } = require('../alerts/notify');
@@ -82,8 +83,7 @@ router.put('/alerts', (req, res) => {
 router.post('/alerts/test', asyncHandler(async (req, res) => {
   const a = { id: crypto.randomUUID(), type: 'test', title: '🔔 Alerte de test', body: 'Les notifications fonctionnent !', t: Date.now() };
   broadcast(req.space, 'alert', a);
-  const result = await req.space.push.send({ title: a.title, body: a.body, tag: a.id, icon: '/img/icon-192.png', url: '/' });
-  res.json(result);
+  res.json(await req.space.push.send(pushPayload(req.space, { title: a.title, body: a.body, tag: a.id })));
 }));
 
 // ---------------------------------------------------------------- clés, carte et confidentialité
