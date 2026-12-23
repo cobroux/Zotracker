@@ -126,7 +126,7 @@ Les protections actuelles de la connexion restent. Ces limites ne bloquent jamai
 Chaque lot suit le cycle du projet : tests d'abord, `npm run check` et `npm test` verts, revue, puis accord avant commit.
 
 1. **Séparer les données** : espaces, migration, scripts de restauration. Aucun changement visible, hors reconnexion. Plan : `tasks/plan-comptes-lot1.md`.
-2. **Adresses** : `/c/<nom>`, accueil, redirections, notifications par coureur. Sans bouton d'inscription.
+2. **Adresses** : `/c/<nom>`, accueil, redirections, notifications par coureur. Sans bouton d'inscription. Plan : `tasks/plan-comptes-lot2.md`.
 3. **Inscription** : création, confirmation, mot de passe oublié, suppression, page de confidentialité.
 4. **Ouverture** : écran du propriétaire, limites, déchargement de la mémoire, essai de charge.
 
